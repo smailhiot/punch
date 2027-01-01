@@ -214,6 +214,7 @@ const dayLabel = t => new Date(t).toLocaleDateString("fr-CA",{weekday:"long",day
 const dur = ms => { const m = Math.max(0, Math.round(ms/60000)); return Math.floor(m/60) + " h " + pad(m%60); };
 /* Heures en décimal, arrondies à la minute comme l'affichage h/min : 25 h 45 → 25.75 h */
 const dec = hrs => (Math.round(hrs * 60) / 60).toFixed(2) + " h";
+const photosOf = m => m ? (m.photoIds || (m.photoId ? [m.photoId] : [])) : [];
 const matsTotal = a => (a && a.materials || []).reduce((x,m) => x + (Number(m.amount) || 0), 0);
 const hoursOf = e => Math.max(0, ((e.end || Date.now()) - e.start) / 3600000);
 const totalOf = e => hoursOf(e) * (Number(e.rate) || 0) + (Number(e.material) || 0);
@@ -698,7 +699,7 @@ function renderPunch(soft){
       <button class="punch out" data-act="punchOut">OUT<small>Terminer</small></button>
       <div class="loc">${locLine()}</div>
       <div class="mats">
-        ${(a.materials || []).map((m, i) => `<div class="mrow">${m.photoId ? `<button data-act="viewPhoto" data-id="${m.photoId}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="thumb" data-photo="${m.photoId}" alt=""></button>` : `<span class="muted small">${hm(m.at)}</span>`}<span class="grow">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b><button class="x" data-act="delMat" data-id="${i}" aria-label="Retirer">✕</button></div>`).join("")}
+        ${(a.materials || []).map((m, i) => `<div class="mrow">${photosOf(m).length ? `<button data-act="viewPhoto" data-id="${photosOf(m).join(",")}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0;position:relative"><img class="thumb" data-photo="${photosOf(m)[0]}" alt="">${photosOf(m).length > 1 ? `<span class="badge" style="position:absolute;right:-6px;bottom:-4px;margin:0">${photosOf(m).length}</span>` : ""}</button>` : `<span class="muted small">${hm(m.at)}</span>`}<span class="grow">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b><button class="x" data-act="delMat" data-id="${i}" aria-label="Retirer">✕</button></div>`).join("")}
         ${(a.materials || []).length ? `<div class="mtot"><span>Matériel (ce punch)</span><span>${money(matsTotal(a))}</span></div>` : ""}
         <button class="btn block" data-act="addMat">+ Ajouter du matériel</button>
       </div>
@@ -1020,7 +1021,7 @@ function openEntry(id, justPunched){
     ${isNew ? "" : `<button class="icon-btn" data-act="delEntry" data-id="${e.id}" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>`}</div>
     ${justPunched ? `<div class="muted">${esc(e.clientName)} · ${dur(e.end - e.start)} · ${money(totalOf(e))}</div>` : ""}
     ${timeFields(e.start, e.end)}
-    ${(e.materials || []).length ? `<div class="small muted" style="margin-top:12px">Matériel ajouté pendant le punch :</div><div class="mlist">${e.materials.map(m => `<div class="mi">${m.photoId ? `<button data-act="viewPhoto" data-id="${m.photoId}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="mthumb" data-photo="${m.photoId}" alt=""></button>` : ""}<span style="flex:1">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b></div>`).join("")}</div>` : ""}
+    ${(e.materials || []).length ? `<div class="small muted" style="margin-top:12px">Matériel ajouté pendant le punch :</div><div class="mlist">${e.materials.map(m => `<div class="mi">${photosOf(m).map(id => `<button data-act="viewPhoto" data-id="${photosOf(m).join(",")}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="mthumb" data-photo="${id}" alt=""></button>`).join("")}<span style="flex:1">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b></div>`).join("")}</div>` : ""}
     <label class="f">Client</label><select id="eClient">${opts}</select>
     <label class="f">Description des travaux</label><textarea id="eDesc" placeholder="Qu'avez-vous fait ?">${esc(e.desc)}</textarea>
     <div class="row">
@@ -1090,28 +1091,31 @@ function shrinkImage(file){
 function pickPhoto(camera){
   const inp = document.createElement("input");
   inp.type = "file"; inp.accept = "image/*";
-  if (camera) inp.setAttribute("capture", "environment");
+  if (camera) inp.setAttribute("capture", "environment"); else inp.multiple = true;
   inp.style.display = "none"; document.body.appendChild(inp);
   inp.addEventListener("change", async () => {
-    const f = inp.files && inp.files[0]; inp.remove();
-    if (!f) return;
-    try {
-      matPhoto = await shrinkImage(f);
-      const box = $("#mPhoto");
-      if (box) box.innerHTML = `<img src="${matPhoto}" alt=""><span class="small muted">Photo prête</span><button class="btn" style="min-height:36px" data-act="matPhotoDel">Retirer</button>`;
-    } catch(e) { toast("Photo illisible : " + e.message); }
+    const files = [...(inp.files || [])]; inp.remove();
+    for (const f of files) {
+      try { matPhotos.push(await shrinkImage(f)); } catch(e) { toast("Photo illisible : " + e.message); }
+    }
+    renderMatPhotos();
   });
   inp.click();
 }
-function viewPhoto(id, caption){
-  photoUrl(id).then(u => {
-    if (!u) return toast("Photo introuvable");
-    const prev = sheetKind;
-    openSheet(`<div class="sheet-head"><h3>${esc(caption || "Photo")}</h3><button class="btn" data-act="${prev === "entry" ? "close" : "close"}">Fermer</button></div>
-      <div class="viewer" style="margin-top:10px"><img src="${u}" alt=""></div>`, "photo");
-  });
+function renderMatPhotos(){
+  const box = $("#mPhoto"); if (!box) return;
+  box.innerHTML = matPhotos.map((u, i) => `<span style="position:relative;display:inline-block"><img src="${u}" alt=""><button class="x" data-act="matPhotoDel" data-id="${i}" aria-label="Retirer" style="position:absolute;top:-6px;right:-6px;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px">✕</button></span>`).join("")
+    + (matPhotos.length ? `<span class="small muted">${matPhotos.length} photo${matPhotos.length > 1 ? "s" : ""}</span>` : "");
 }
-let matPhoto = null;
+async function viewPhoto(ids, caption){
+  ids = String(ids).split(",").filter(Boolean);
+  const urls = (await Promise.all(ids.map(photoUrl))).filter(Boolean);
+  if (!urls.length) return toast("Photo introuvable");
+  openSheet(`<div class="sheet-head"><h3>${esc(caption || "Photo")}</h3><button class="btn" data-act="close">Fermer</button></div>
+    <div class="small muted">${urls.length > 1 ? urls.length + " photos" : ""}</div>
+    <div class="viewer" style="margin-top:10px;display:flex;flex-direction:column;gap:10px">${urls.map(u => `<img src="${u}" alt="">`).join("")}</div>`, "photo");
+}
+let matPhotos = [];
 
 /* Matériel pendant le quart : une ligne à la fois, additionnée au punch en cours */
 function openAddMat(){
@@ -1122,11 +1126,44 @@ function openAddMat(){
     <label class="f">Description (optionnel)</label><input id="mNote" type="text" autocomplete="off" placeholder="ex. vis, bois, pièces">
     <label class="f">Photo de référence (facture, pièce…)</label>
     <div class="row" style="margin-top:6px"><button class="btn" data-act="matCamera">📷 Prendre une photo</button><button class="btn" data-act="matGallery">🖼 Galerie</button></div>
-    <div id="mPhoto" class="photo-pick"></div>
-    <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveMat">Ajouter</button></div>`, "mat");
-  matPhoto = null;
-  ["mAmt","mNote"].forEach(id => $("#" + id).addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); ACT.saveMat(); } }));
+    <div id="mPhoto" class="photo-pick" style="flex-wrap:wrap"></div>
+    <div class="small muted" style="margin-top:6px">Plusieurs photos possibles : reprenez une photo ou choisissez-en plusieurs dans la galerie.</div>
+    <div id="mAdded" class="small" style="margin-top:8px;color:var(--in);font-weight:600"></div>
+    <div class="actions"><button class="btn" data-act="close">Terminé</button><button class="btn" data-act="saveMatNext">+ Autre ligne</button><button class="btn primary" data-act="saveMat">Ajouter</button></div>`, "mat");
+  matPhotos = [];
+  ["mAmt","mNote"].forEach(id => $("#" + id).addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); ACT.saveMatNext(); } }));
   setTimeout(() => { const el = $("#mAmt"); if (el) el.focus(); }, 50);
+}
+
+/* Ajoute une ligne de matériel (montant, description, photos) au punch en cours.
+   keepOpen : vide le formulaire pour enchaîner une autre ligne. */
+let matBusy = false;
+async function addMatLine(keepOpen){
+  if (matBusy) return;
+  const raw = String(val("mAmt")).replace(/\s/g, "").replace(",", ".");
+  let amt = Math.round(parseFloat(raw) * 100) / 100;
+  if (!raw && matPhotos.length) amt = 0;                  // photos seules, montant plus tard
+  if (!raw && !matPhotos.length && !val("mNote").trim()) { if (keepOpen) return toast("Entrez un montant"); return closeSheet(); }
+  if (!(amt >= 0) || (!(amt > 0) && !matPhotos.length)) return toast("Entrez un montant");
+  if (!S.active) return closeSheet();
+  matBusy = true;
+  const item = { amount: amt, note: val("mNote").trim(), at: Date.now(), photoIds: [] };
+  for (const u of matPhotos) {
+    const id = "ph_" + uid();
+    try { await PhotoDB.put(id, u); photoCache.set(id, u); item.photoIds.push(id); }
+    catch(e) { toast("Photo non enregistrée : " + e.message); }
+  }
+  if (!item.photoIds.length) delete item.photoIds;
+  matPhotos = []; matBusy = false;
+  (S.active.materials = S.active.materials || []).push(item);
+  save();
+  const msg = money(amt) + (item.photoIds ? " + " + item.photoIds.length + " photo" + (item.photoIds.length > 1 ? "s" : "") : "") + " ajouté · total matériel " + money(matsTotal(S.active));
+  if (keepOpen) {
+    $("#mAmt").value = ""; $("#mNote").value = ""; renderMatPhotos();
+    const n = S.active.materials.length;
+    $("#mAdded").textContent = "✓ " + msg;
+    $("#mAmt").focus();
+  } else { closeSheet(); toast(msg + " ✓"); }
 }
 
 /* Modifier l'heure du punch IN en cours */
@@ -1316,15 +1353,15 @@ async function pdfReport(){
     const mats = [];
     list.forEach(e => (e.materials || []).forEach(m => mats.push({ e, m })));
     const withPhoto = [];
-    for (const it of mats) { const u = it.m.photoId ? await photoUrl(it.m.photoId) : null; if (u) withPhoto.push(Object.assign({ u }, it)); }
+    for (const it of mats) { const ps = photosOf(it.m); for (let k = 0; k < ps.length; k++) { const u = await photoUrl(ps[k]); if (u) withPhoto.push(Object.assign({ u, k: k + 1, n: ps.length }, it)); } }
     if (mats.length) {
       if (y > H - 40) { doc.addPage(); y = M; }
       doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(27, 31, 29);
       doc.text(pdfTxt("Détail du matériel"), M, y); y += 3;
       doc.autoTable({
         startY: y, margin: { left: M, right: M },
-        head: [["Date", "Description", "Montant", "Photo"]],
-        body: mats.map(({ e, m }) => [pdfTxt(new Date(m.at || e.start).toLocaleDateString("fr-CA", { day: "2-digit", month: "short" })), pdfTxt(m.note || "Matériel"), pdfTxt(money(m.amount)), m.photoId ? "Oui" : ""]),
+        head: [["Date", "Description", "Montant", "Photos"]],
+        body: mats.map(({ e, m }) => [pdfTxt(new Date(m.at || e.start).toLocaleDateString("fr-CA", { day: "2-digit", month: "short" })), pdfTxt(m.note || "Matériel"), pdfTxt(money(m.amount)), photosOf(m).length ? String(photosOf(m).length) : ""]),
         styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, lineColor: [226, 229, 224], lineWidth: 0.1 },
         headStyles: { fillColor: [102, 112, 107], textColor: 255 },
         columnStyles: { 2: { halign: "right" }, 3: { halign: "center" } }
@@ -1345,7 +1382,7 @@ async function pdfReport(){
         const x = M + col * (colW + 8) + (colW - w) / 2;
         doc.addImage(it.u, "JPEG", x, y, w, h, undefined, "FAST");
         doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(27, 31, 29);
-        doc.text(pdfTxt(new Date(it.m.at || it.e.start).toLocaleDateString("fr-CA", { day: "numeric", month: "short" }) + " · " + (it.m.note || "Matériel") + " · " + money(it.m.amount)), M + col * (colW + 8), y + h + 4.5, { maxWidth: colW });
+        doc.text(pdfTxt(new Date(it.m.at || it.e.start).toLocaleDateString("fr-CA", { day: "numeric", month: "short" }) + " · " + (it.m.note || "Matériel") + " · " + money(it.m.amount) + (it.n > 1 ? " (" + it.k + "/" + it.n + ")" : "")), M + col * (colW + 8), y + h + 4.5, { maxWidth: colW });
         rowH = Math.max(rowH, h + 10);
         col++;
         if (col === 2) { col = 0; y += rowH; rowH = 0; }
@@ -1382,7 +1419,7 @@ function exportCsv(){
 async function backup(){
   // Sauvegarde manuelle : données + photos du matériel
   const ids = [];
-  S.entries.concat(S.active ? [S.active] : []).forEach(e => (e.materials || []).forEach(m => m.photoId && ids.push(m.photoId)));
+  S.entries.concat(S.active ? [S.active] : []).forEach(e => (e.materials || []).forEach(m => ids.push(...photosOf(m))));
   const photos = {};
   for (const id of ids) { const u = await photoUrl(id); if (u) photos[id] = u; }
   const d = Object.assign({}, S, { photos });
@@ -1551,31 +1588,16 @@ const ACT = {
   },
   editActiveStart: () => openActiveStart(),
   addMat: () => openAddMat(),
-  saveMat: async () => {
-    const raw = String(val("mAmt")).replace(/\s/g, "").replace(",", ".");
-    let amt = Math.round(parseFloat(raw) * 100) / 100;
-    if (!raw && matPhoto) amt = 0;                       // photo seule, montant plus tard
-    if (!(amt >= 0) || (!(amt > 0) && !matPhoto)) return toast("Entrez un montant");
-    if (!S.active) return closeSheet();
-    const item = { amount: amt, note: val("mNote").trim(), at: Date.now() };
-    if (matPhoto) {
-      const id = "ph_" + uid();
-      try { await PhotoDB.put(id, matPhoto); photoCache.set(id, matPhoto); item.photoId = id; }
-      catch(e) { toast("Photo non enregistrée : " + e.message); }
-    }
-    matPhoto = null;
-    (S.active.materials = S.active.materials || []).push(item);
-    save(); closeSheet();
-    toast(money(amt) + (item.photoId ? " + photo" : "") + " ajouté · total matériel " + money(matsTotal(S.active)) + " ✓");
-  },
+  saveMat: () => addMatLine(false),
+  saveMatNext: () => addMatLine(true),
   matCamera: () => pickPhoto(true),
   matGallery: () => pickPhoto(false),
-  matPhotoDel: () => { matPhoto = null; const b = $("#mPhoto"); if (b) b.innerHTML = ""; },
+  matPhotoDel: i => { matPhotos.splice(Number(i), 1); renderMatPhotos(); },
   viewPhoto: (id, ev) => { const el = ev && ev.target.closest("[data-cap]"); viewPhoto(id, el ? el.dataset.cap : ""); },
   delMat: i => {
     const a = S.active, m = a && a.materials && a.materials[Number(i)];
     if (!m || !confirm("Retirer " + money(m.amount) + (m.note ? " (" + m.note + ")" : "") + " ?")) return;
-    if (m.photoId) { PhotoDB.del(m.photoId); photoCache.delete(m.photoId); }
+    photosOf(m).forEach(id => { PhotoDB.del(id); photoCache.delete(id); });
     a.materials.splice(Number(i), 1); save(); renderPunch();
   },
   pickDate: id => pickDate(id),
@@ -1591,7 +1613,7 @@ const ACT = {
   delEntry: id => {
     if (!confirm("Supprimer cette entrée ?")) return;
     const e = S.entries.find(x => x.id === id);
-    (e && e.materials || []).forEach(m => m.photoId && PhotoDB.del(m.photoId));
+    (e && e.materials || []).forEach(m => photosOf(m).forEach(id => PhotoDB.del(id)));
     S.entries = S.entries.filter(x => x.id !== id); save(); closeSheet();
   },
   leftAt: id => { hideSheet(); guardOff(); punchOut(Number(id)); },
