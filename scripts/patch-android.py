@@ -48,6 +48,15 @@ receiver += """
 """
 if "PunchWidget" not in m:
     m = re.sub(r"(\s*)</application>", receiver + r"\1</application>", m, count=1)
+# Android 11+ : déclarer l'appareil photo, sinon « Prendre une photo » ouvre la galerie
+if "android.media.action.IMAGE_CAPTURE" not in m:
+    m = m.replace("<application", """<queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <application""", 1)
 manifest.write_text(m)
 
 # 4. Textes
