@@ -125,6 +125,12 @@ body.selecting{padding-bottom:calc(200px + env(safe-area-inset-bottom))}
 .mats .mrow{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:15px}
 .mats .mrow .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mats .mrow b{font-variant-numeric:tabular-nums}
+.mats .thumb,.mthumb{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:0 0 auto;background:var(--chip)}
+.photo-pick{display:flex;gap:8px;margin-top:12px;align-items:center}
+.photo-pick img{width:72px;height:72px;border-radius:10px;object-fit:cover}
+.mlist{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.mlist .mi{display:flex;align-items:center;gap:10px;font-size:14px}
+.viewer img{width:100%;border-radius:12px;display:block}
 .mats .x{width:36px;height:36px;border-radius:10px;color:var(--muted);font-size:18px;flex:0 0 auto}
 .mats .mtot{display:flex;justify-content:space-between;font-weight:700;padding:8px 0 10px;border-top:1px solid var(--line);margin-top:4px}
 .bill-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
@@ -636,6 +642,7 @@ let current = "punch";
 const sheetOpen = () => !$("#sheet").classList.contains("hidden");
 function go(tab){ current = tab; document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab)); window.scrollTo(0,0); render(); }
 function render(){
+  setTimeout(() => hydratePhotos($("#view")), 0);
   ({punch: renderPunch, history: renderHistory, clients: renderClients, settings: renderSettings})[current]();
 }
 
@@ -691,7 +698,7 @@ function renderPunch(soft){
       <button class="punch out" data-act="punchOut">OUT<small>Terminer</small></button>
       <div class="loc">${locLine()}</div>
       <div class="mats">
-        ${(a.materials || []).map((m, i) => `<div class="mrow"><span class="muted small">${hm(m.at)}</span><span class="grow">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b><button class="x" data-act="delMat" data-id="${i}" aria-label="Retirer">✕</button></div>`).join("")}
+        ${(a.materials || []).map((m, i) => `<div class="mrow">${m.photoId ? `<button data-act="viewPhoto" data-id="${m.photoId}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="thumb" data-photo="${m.photoId}" alt=""></button>` : `<span class="muted small">${hm(m.at)}</span>`}<span class="grow">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b><button class="x" data-act="delMat" data-id="${i}" aria-label="Retirer">✕</button></div>`).join("")}
         ${(a.materials || []).length ? `<div class="mtot"><span>Matériel (ce punch)</span><span>${money(matsTotal(a))}</span></div>` : ""}
         <button class="btn block" data-act="addMat">+ Ajouter du matériel</button>
       </div>
@@ -768,6 +775,7 @@ function billSummary(list){
     ${line("Main-d'œuvre", money(labor), rateTxt)}
     ${line("Matériel", money(mat))}
     ${line("Total", money(labor + mat), "", true)}
+    <button class="btn block" style="margin:10px 0 0" data-act="pdfReport">📄 Rapport PDF</button>
     ${(n => n ? `<button class="btn primary block" style="margin:6px 0 10px" data-act="billAll">Marquer ${n} entrée${n > 1 ? "s" : ""} « Facturé »</button>` : `<div class="small muted" style="padding:0 0 10px">✓ Tout est facturé dans ce rapport</div>`)(list.filter(e => !e.billed).length)}
   </div>`;
 }
@@ -883,7 +891,17 @@ function renderSettings(){
   $("#title").textContent = "Réglages"; $("#hdr").textContent = NATIVE ? "App Android" : "Version web";
   const st = S.settings;
   const dn = ["D","L","M","M","J","V","S"];
+  const co = st.company || {};
   $("#view").innerHTML = `
+  <h2>Mon entreprise (rapports PDF)</h2>
+  <div class="card">
+    <label class="f">Nom</label><input id="coName" value="${esc(co.name || "")}" placeholder="ex. Rénovations Tremblay">
+    <label class="f">Adresse</label><input id="coAddr" value="${esc(co.addr || "")}" placeholder="ex. 123 rue Principale, Boucherville">
+    <div class="row">
+      <div><label class="f">Téléphone</label><input id="coPhone" inputmode="tel" value="${esc(co.phone || "")}"></div>
+      <div><label class="f">Courriel</label><input id="coEmail" inputmode="email" value="${esc(co.email || "")}"></div>
+    </div>
+  </div>
   <h2>Domicile</h2>
   <div class="card">
     <div class="small muted">Quand vous êtes à la maison, l'app vous demande pour quel client puncher (client par défaut présélectionné).</div>
@@ -963,7 +981,7 @@ window.punchBack = () => {
   return false;
 };
 let sheetKind = null;
-function openSheet(html, kind){ sheetKind = kind || null; const s = $("#sheet"); s.innerHTML = `<div class="sheet-bg" data-act="closeBg"><div class="sheet">${html}</div></div>`; s.classList.remove("hidden"); guardOn(); }
+function openSheet(html, kind){ sheetKind = kind || null; const s = $("#sheet"); s.innerHTML = `<div class="sheet-bg" data-act="closeBg"><div class="sheet">${html}</div></div>`; s.classList.remove("hidden"); guardOn(); hydratePhotos(s); }
 function hideSheet(){ sheetKind = null; $("#sheet").classList.add("hidden"); $("#sheet").innerHTML = ""; }
 function closeSheet(){ hideSheet(); guardOff(); render(); }
 
@@ -1002,7 +1020,7 @@ function openEntry(id, justPunched){
     ${isNew ? "" : `<button class="icon-btn" data-act="delEntry" data-id="${e.id}" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>`}</div>
     ${justPunched ? `<div class="muted">${esc(e.clientName)} · ${dur(e.end - e.start)} · ${money(totalOf(e))}</div>` : ""}
     ${timeFields(e.start, e.end)}
-    ${(e.materials || []).length ? `<div class="small muted" style="margin-top:10px">Matériel ajouté pendant le punch : ${e.materials.map(m => esc(m.note || "Matériel") + " " + money(m.amount)).join(" · ")}</div>` : ""}
+    ${(e.materials || []).length ? `<div class="small muted" style="margin-top:12px">Matériel ajouté pendant le punch :</div><div class="mlist">${e.materials.map(m => `<div class="mi">${m.photoId ? `<button data-act="viewPhoto" data-id="${m.photoId}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="mthumb" data-photo="${m.photoId}" alt=""></button>` : ""}<span style="flex:1">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b></div>`).join("")}</div>` : ""}
     <label class="f">Client</label><select id="eClient">${opts}</select>
     <label class="f">Description des travaux</label><textarea id="eDesc" placeholder="Qu'avez-vous fait ?">${esc(e.desc)}</textarea>
     <div class="row">
@@ -1017,6 +1035,84 @@ function openEntry(id, justPunched){
   bindTimeFields();
 }
 
+/* ============ Photos du matériel (IndexedDB : grand espace, reste sur le téléphone) ============ */
+const PhotoDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open("punch-photos", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("p");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("p", mode), req = fn(t.objectStore("p"));
+      t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    put: (id, data) => run("readwrite", st => st.put(data, id)),
+    get: id => run("readonly", st => st.get(id)),
+    del: id => run("readwrite", st => st.delete(id)).catch(() => {})
+  };
+})();
+const photoCache = new Map();
+async function photoUrl(id){
+  if (!id) return null;
+  if (photoCache.has(id)) return photoCache.get(id);
+  let d = null; try { d = await PhotoDB.get(id); } catch(e) {}
+  if (d) photoCache.set(id, d);
+  return d || null;
+}
+/* Remplit les <img data-photo="id"> après un rendu */
+function hydratePhotos(root){
+  (root || document).querySelectorAll("img[data-photo]").forEach(async img => {
+    const u = await photoUrl(img.dataset.photo);
+    if (u) img.src = u; else img.remove();
+  });
+}
+/* Réduit la photo (max 1600 px, JPEG) pour garder un poids raisonnable */
+function shrinkImage(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL("image/jpeg", 0.75));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("image illisible")); };
+    img.src = url;
+  });
+}
+function pickPhoto(camera){
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = "image/*";
+  if (camera) inp.setAttribute("capture", "environment");
+  inp.style.display = "none"; document.body.appendChild(inp);
+  inp.addEventListener("change", async () => {
+    const f = inp.files && inp.files[0]; inp.remove();
+    if (!f) return;
+    try {
+      matPhoto = await shrinkImage(f);
+      const box = $("#mPhoto");
+      if (box) box.innerHTML = `<img src="${matPhoto}" alt=""><span class="small muted">Photo prête</span><button class="btn" style="min-height:36px" data-act="matPhotoDel">Retirer</button>`;
+    } catch(e) { toast("Photo illisible : " + e.message); }
+  });
+  inp.click();
+}
+function viewPhoto(id, caption){
+  photoUrl(id).then(u => {
+    if (!u) return toast("Photo introuvable");
+    const prev = sheetKind;
+    openSheet(`<div class="sheet-head"><h3>${esc(caption || "Photo")}</h3><button class="btn" data-act="${prev === "entry" ? "close" : "close"}">Fermer</button></div>
+      <div class="viewer" style="margin-top:10px"><img src="${u}" alt=""></div>`, "photo");
+  });
+}
+let matPhoto = null;
+
 /* Matériel pendant le quart : une ligne à la fois, additionnée au punch en cours */
 function openAddMat(){
   if (!S.active) return;
@@ -1024,7 +1120,11 @@ function openAddMat(){
     <div class="muted">${esc(S.active.clientName)} · punch en cours${matsTotal(S.active) ? " · déjà " + money(matsTotal(S.active)) : ""}</div>
     <label class="f">Montant ($)</label><input id="mAmt" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" style="font-size:22px;font-weight:700">
     <label class="f">Description (optionnel)</label><input id="mNote" type="text" autocomplete="off" placeholder="ex. vis, bois, pièces">
+    <label class="f">Photo de référence (facture, pièce…)</label>
+    <div class="row" style="margin-top:6px"><button class="btn" data-act="matCamera">📷 Prendre une photo</button><button class="btn" data-act="matGallery">🖼 Galerie</button></div>
+    <div id="mPhoto" class="photo-pick"></div>
     <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveMat">Ajouter</button></div>`, "mat");
+  matPhoto = null;
   ["mAmt","mNote"].forEach(id => $("#" + id).addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); ACT.saveMat(); } }));
   setTimeout(() => { const el = $("#mAmt"); if (el) el.focus(); }, 50);
 }
@@ -1099,19 +1199,177 @@ async function switchClient(newId){
 }
 
 /* ============ Export / sauvegarde ============ */
-async function saveFile(name, text, mime){
+async function saveFile(name, text, mime, base64){
   if (NATIVE) {
     try {
-      const r = await FS.writeFile({ path: name, data: text, directory: "CACHE", encoding: "utf8" });
+      const r = base64
+        ? await FS.writeFile({ path: name, data: base64, directory: "CACHE" })
+        : await FS.writeFile({ path: name, data: text, directory: "CACHE", encoding: "utf8" });
       await SHARE.share({ title: name, url: r.uri, dialogTitle: "Envoyer " + name });
     } catch(e) { if (!/cancel/i.test(e.message || "")) toast("Erreur : " + e.message); }
   } else {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], {type: mime}));
+    a.href = URL.createObjectURL(base64 ? new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], {type: mime}) : new Blob([text], {type: mime}));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 }
+/* ============ Rapport PDF (temps à facturer + photos du matériel) ============ */
+function loadScript(src){
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[src="${src}"]`)) return res();
+    const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error("chargement de " + src));
+    document.head.appendChild(sc);
+  });
+}
+function imgSize(u){ return new Promise(res => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.onerror = () => res([4, 3]); i.src = u; }); }
+// Les polices standard du PDF ne couvrent pas certains caractères : on les remplace
+const pdfTxt = t => String(t ?? "").replace(/[\u00a0\u202f\u2009]/g, " ").replace(/œ/g, "oe").replace(/Œ/g, "OE").replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...");
+let pdfBusy = false;
+async function pdfReport(){
+  if (pdfBusy) return;
+  const list = filteredEntries().slice().sort((a,b) => a.start - b.start);
+  if (!list.length) return toast("Aucune entrée dans ce rapport");
+  pdfBusy = true; toast("Création du PDF…", 8000);
+  try {
+    await loadScript("lib/jspdf.umd.min.js");
+    await loadScript("lib/jspdf.plugin.autotable.min.js");
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: "mm", format: "letter" });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 16;
+    const co = S.settings.company || {};
+    const who = histClient === "all" ? "Tous les clients" : ((clientById(histClient) || {}).name || list[0].clientName);
+    const per = { week: "Cette semaine", month: "Ce mois", last: "Mois dernier", all: "Toute la période" }[histPeriod];
+    const state = { all: "", tobill: "À facturer", unpaid: "Facturé, non payé", paid: "Payé" }[histFilter];
+    const d0 = list[0].start, d1 = list[list.length - 1].end;
+    const dLong = t => new Date(t).toLocaleDateString("fr-CA", { day: "numeric", month: "long", year: "numeric" });
+    const brand = [15, 118, 110];
+
+    // En-tête
+    let y = M;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(27, 31, 29);
+    doc.text(pdfTxt(co.name || "Rapport de temps"), M, y + 2);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(102, 112, 107);
+    const coLines = [co.addr, [co.phone, co.email].filter(Boolean).join("  ·  ")].filter(Boolean);
+    coLines.forEach((l, i) => doc.text(pdfTxt(l), M, y + 8 + i * 4.5));
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...brand);
+    doc.text(pdfTxt(histFilter === "tobill" ? "TEMPS À FACTURER" : "RAPPORT DE TEMPS"), W - M, y + 2, { align: "right" });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(102, 112, 107);
+    doc.text(pdfTxt("Émis le " + dLong(Date.now())), W - M, y + 8, { align: "right" });
+    y += 8 + Math.max(coLines.length, 1) * 4.5 + 6;
+    doc.setDrawColor(226, 229, 224); doc.line(M, y, W - M, y); y += 7;
+
+    doc.setFontSize(9); doc.setTextColor(102, 112, 107); doc.text("CLIENT", M, y);
+    doc.text(pdfTxt("PÉRIODE"), W / 2, y);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(27, 31, 29);
+    doc.text(pdfTxt(who), M, y + 6);
+    doc.text(pdfTxt(ymd(d0) === ymd(d1) ? dLong(d0) : dLong(d0) + " au " + dLong(d1)), W / 2, y + 6);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(102, 112, 107);
+    doc.text(pdfTxt(per + (state ? " · " + state : "")), W / 2, y + 11);
+    y += 18;
+
+    // Tableau des entrées
+    const num2 = n => (Math.round(n * 100) / 100).toFixed(2);
+    const rows = list.map(e => [
+      pdfTxt(new Date(e.start).toLocaleDateString("fr-CA", { day: "2-digit", month: "short" })),
+      histClient === "all" ? pdfTxt(e.clientName) : null,
+      hm(e.start) + "–" + hm(e.end),
+      dec(hoursOf(e)).replace(" h", ""),
+      pdfTxt(money(e.rate)),
+      pdfTxt(money(hoursOf(e) * (Number(e.rate) || 0))),
+      e.material ? pdfTxt(money(e.material)) : "",
+      pdfTxt(money(totalOf(e))),
+      pdfTxt(e.desc || "")
+    ].filter(v => v !== null));
+    const head = ["Date", histClient === "all" ? "Client" : null, "Horaire", "Durée (h)", "Taux", "Main-d'oeuvre", "Matériel", "Total", "Description"].filter(v => v !== null);
+    doc.autoTable({
+      startY: y, head: [head], body: rows, margin: { left: M, right: M },
+      styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, textColor: [27, 31, 29], lineColor: [226, 229, 224], lineWidth: 0.1 },
+      headStyles: { fillColor: brand, textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [246, 247, 245] },
+      columnStyles: Object.fromEntries(head.map((h, i) => [i, ["Durée (h)", "Taux", "Main-d'oeuvre", "Matériel", "Total"].includes(h) ? { halign: "right" } : h === "Description" ? { cellWidth: "auto" } : {}]))
+    });
+    y = doc.lastAutoTable.finalY + 8;
+
+    // Sommaire
+    const hrs = list.reduce((x,e) => x + hoursOf(e), 0);
+    const labor = list.reduce((x,e) => x + hoursOf(e) * (Number(e.rate) || 0), 0);
+    const mat = list.reduce((x,e) => x + (Number(e.material) || 0), 0);
+    const rates = [...new Set(list.map(e => Number(e.rate) || 0))].sort((a,b) => a - b);
+    const rateTxt = rates.map(r => dec(list.filter(e => (Number(e.rate) || 0) === r).reduce((x,e) => x + hoursOf(e), 0)) + " x " + money(r)).join(" + ");
+    if (y > H - 50) { doc.addPage(); y = M; }
+    const bx = W - M - 92;
+    doc.setFillColor(246, 247, 245); doc.roundedRect(bx, y, 92, 38, 2, 2, "F");
+    const sumLine = (label, value, yy, bold, sub) => {
+      doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(bold ? 12 : 10); doc.setTextColor(27, 31, 29);
+      doc.text(pdfTxt(label), bx + 4, yy); doc.text(pdfTxt(value), bx + 88, yy, { align: "right" });
+      if (sub) { doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(102, 112, 107); doc.text(pdfTxt(sub), bx + 4, yy + 3.6, { maxWidth: 84 }); }
+    };
+    sumLine("Heures", dur(hrs * 3600000) + " (" + dec(hrs) + ")", y + 7);
+    sumLine("Main-d'oeuvre", money(labor), y + 15, false, rateTxt);
+    sumLine("Matériel", money(mat), y + 25);
+    doc.setDrawColor(200, 205, 200); doc.line(bx + 4, y + 28.5, bx + 88, y + 28.5);
+    doc.setTextColor(...brand); sumLine("Total", money(labor + mat), y + 34.5, true);
+    y += 46;
+
+    // Pièces justificatives : photos du matériel
+    const mats = [];
+    list.forEach(e => (e.materials || []).forEach(m => mats.push({ e, m })));
+    const withPhoto = [];
+    for (const it of mats) { const u = it.m.photoId ? await photoUrl(it.m.photoId) : null; if (u) withPhoto.push(Object.assign({ u }, it)); }
+    if (mats.length) {
+      if (y > H - 40) { doc.addPage(); y = M; }
+      doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(27, 31, 29);
+      doc.text(pdfTxt("Détail du matériel"), M, y); y += 3;
+      doc.autoTable({
+        startY: y, margin: { left: M, right: M },
+        head: [["Date", "Description", "Montant", "Photo"]],
+        body: mats.map(({ e, m }) => [pdfTxt(new Date(m.at || e.start).toLocaleDateString("fr-CA", { day: "2-digit", month: "short" })), pdfTxt(m.note || "Matériel"), pdfTxt(money(m.amount)), m.photoId ? "Oui" : ""]),
+        styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, lineColor: [226, 229, 224], lineWidth: 0.1 },
+        headStyles: { fillColor: [102, 112, 107], textColor: 255 },
+        columnStyles: { 2: { halign: "right" }, 3: { halign: "center" } }
+      });
+      y = doc.lastAutoTable.finalY + 8;
+    }
+    if (withPhoto.length) {
+      doc.addPage(); y = M;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(27, 31, 29);
+      doc.text(pdfTxt("Photos du matériel"), M, y); y += 6;
+      const colW = (W - 2 * M - 8) / 2, maxH = 95;
+      let col = 0, rowH = 0;
+      for (const it of withPhoto) {
+        const [iw, ih] = await imgSize(it.u);
+        let w = colW, h = w * ih / iw;
+        if (h > maxH) { h = maxH; w = h * iw / ih; }
+        if (y + h + 12 > H - M) { doc.addPage(); y = M; col = 0; rowH = 0; }
+        const x = M + col * (colW + 8) + (colW - w) / 2;
+        doc.addImage(it.u, "JPEG", x, y, w, h, undefined, "FAST");
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(27, 31, 29);
+        doc.text(pdfTxt(new Date(it.m.at || it.e.start).toLocaleDateString("fr-CA", { day: "numeric", month: "short" }) + " · " + (it.m.note || "Matériel") + " · " + money(it.m.amount)), M + col * (colW + 8), y + h + 4.5, { maxWidth: colW });
+        rowH = Math.max(rowH, h + 10);
+        col++;
+        if (col === 2) { col = 0; y += rowH; rowH = 0; }
+      }
+    }
+
+    // Pied de page
+    const pages = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) {
+      doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(150, 156, 152);
+      doc.text(pdfTxt((co.name ? co.name + " · " : "") + who), M, H - 8);
+      doc.text(pdfTxt("Page " + i + " / " + pages), W - M, H - 8, { align: "right" });
+    }
+    const safe = s => pdfTxt(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const name = "Rapport-" + safe(who) + "-" + ymd(Date.now()) + ".pdf";
+    const b64 = doc.output("datauristring").split(",")[1];
+    window.__lastPdf = b64;   // utile pour les tests
+    await saveFile(name, null, "application/pdf", b64);
+    toast("PDF prêt ✓ (" + list.length + " entrées" + (withPhoto.length ? ", " + withPhoto.length + " photo(s)" : "") + ")");
+  } catch(e) {
+    toast("PDF impossible : " + e.message, 6000);
+  } finally { pdfBusy = false; }
+}
+
 function exportCsv(){
   const list = (current === "history" ? filteredEntries() : S.entries).slice().sort((a,b) => a.start - b.start);
   if (!list.length) return toast("Rien à exporter");
@@ -1121,9 +1379,22 @@ function exportCsv(){
   for (const e of list) rows.push([ymd(e.start), q(e.clientName), q(e.desc), hm(e.start), hm(e.end), num(hoursOf(e)), num(e.rate), num(e.material || 0), num(totalOf(e)), e.billed ? "Oui" : "Non", e.paid ? "Oui" : "Non"].join(";"));
   saveFile("punch-" + ymd(Date.now()) + ".csv", "﻿" + rows.join("\r\n"), "text/csv");
 }
-function backup(){ saveFile("punch-sauvegarde-" + ymd(Date.now()) + ".json", JSON.stringify(S, null, 1), "application/json"); }
+async function backup(){
+  // Sauvegarde manuelle : données + photos du matériel
+  const ids = [];
+  S.entries.concat(S.active ? [S.active] : []).forEach(e => (e.materials || []).forEach(m => m.photoId && ids.push(m.photoId)));
+  const photos = {};
+  for (const id of ids) { const u = await photoUrl(id); if (u) photos[id] = u; }
+  const d = Object.assign({}, S, { photos });
+  saveFile("punch-sauvegarde-" + ymd(Date.now()) + ".json", JSON.stringify(d), "application/json");
+  if (ids.length) toast("Sauvegarde avec " + Object.keys(photos).length + " photo(s)");
+}
 function applyBackup(d, ask){
   if (!d || !Array.isArray(d.clients) || !Array.isArray(d.entries)) throw new Error("fichier invalide");
+  if (d.photos && typeof d.photos === "object") {
+    Object.entries(d.photos).forEach(([id, u]) => { PhotoDB.put(id, u).catch(() => {}); photoCache.set(id, u); });
+    d = Object.assign({}, d); delete d.photos;
+  }
   const hasData = S.clients.length || S.entries.length;
   if (ask !== false && hasData && !confirm(`Remplacer les données actuelles par la sauvegarde (${d.clients.length} clients, ${d.entries.length} entrées) ?`)) return false;
   localStorage.setItem(KEY, JSON.stringify(d)); S = load(); S.setupSeen = true; S.backupName = d.backupName || null;
@@ -1236,6 +1507,7 @@ const ACT = {
   selExit: () => exitSelection(),
   selSet: id => applySel(id),
   showUnbilled: id => { histClient = id; histFilter = "tobill"; histPeriod = "all"; go("history"); },
+  pdfReport: () => pdfReport(),
   billAll: () => {
     // Seulement les entrées du rapport affiché (client + période + état choisis)
     const l = filteredEntries().filter(e => !e.billed);
@@ -1279,17 +1551,31 @@ const ACT = {
   },
   editActiveStart: () => openActiveStart(),
   addMat: () => openAddMat(),
-  saveMat: () => {
-    const amt = Math.round(parseFloat(String(val("mAmt")).replace(/\s/g, "").replace(",", ".")) * 100) / 100;
-    if (!(amt > 0)) return toast("Entrez un montant");
+  saveMat: async () => {
+    const raw = String(val("mAmt")).replace(/\s/g, "").replace(",", ".");
+    let amt = Math.round(parseFloat(raw) * 100) / 100;
+    if (!raw && matPhoto) amt = 0;                       // photo seule, montant plus tard
+    if (!(amt >= 0) || (!(amt > 0) && !matPhoto)) return toast("Entrez un montant");
     if (!S.active) return closeSheet();
-    (S.active.materials = S.active.materials || []).push({ amount: amt, note: val("mNote").trim(), at: Date.now() });
+    const item = { amount: amt, note: val("mNote").trim(), at: Date.now() };
+    if (matPhoto) {
+      const id = "ph_" + uid();
+      try { await PhotoDB.put(id, matPhoto); photoCache.set(id, matPhoto); item.photoId = id; }
+      catch(e) { toast("Photo non enregistrée : " + e.message); }
+    }
+    matPhoto = null;
+    (S.active.materials = S.active.materials || []).push(item);
     save(); closeSheet();
-    toast(money(amt) + " ajouté · total matériel " + money(matsTotal(S.active)) + " ✓");
+    toast(money(amt) + (item.photoId ? " + photo" : "") + " ajouté · total matériel " + money(matsTotal(S.active)) + " ✓");
   },
+  matCamera: () => pickPhoto(true),
+  matGallery: () => pickPhoto(false),
+  matPhotoDel: () => { matPhoto = null; const b = $("#mPhoto"); if (b) b.innerHTML = ""; },
+  viewPhoto: (id, ev) => { const el = ev && ev.target.closest("[data-cap]"); viewPhoto(id, el ? el.dataset.cap : ""); },
   delMat: i => {
     const a = S.active, m = a && a.materials && a.materials[Number(i)];
     if (!m || !confirm("Retirer " + money(m.amount) + (m.note ? " (" + m.note + ")" : "") + " ?")) return;
+    if (m.photoId) { PhotoDB.del(m.photoId); photoCache.delete(m.photoId); }
     a.materials.splice(Number(i), 1); save(); renderPunch();
   },
   pickDate: id => pickDate(id),
@@ -1302,7 +1588,12 @@ const ACT = {
     if (S.active) { S.active.start = t; save(); scheduleShiftReminders(); }
     closeSheet(); toast("Punch IN modifié : " + hm(t) + " ✓");
   },
-  delEntry: id => { if (confirm("Supprimer cette entrée ?")) { S.entries = S.entries.filter(x => x.id !== id); save(); closeSheet(); } },
+  delEntry: id => {
+    if (!confirm("Supprimer cette entrée ?")) return;
+    const e = S.entries.find(x => x.id === id);
+    (e && e.materials || []).forEach(m => m.photoId && PhotoDB.del(m.photoId));
+    S.entries = S.entries.filter(x => x.id !== id); save(); closeSheet();
+  },
   leftAt: id => { hideSheet(); guardOff(); punchOut(Number(id)); },
   askLeft: () => askLeftZone(),
   travel: id => startTravel(Number(id)),
@@ -1313,6 +1604,7 @@ const ACT = {
   saveSettings: async () => {
     const st = S.settings;
     st.leaveMode = val("leaveMode") || "ask";
+    st.company = { name: val("coName").trim(), addr: val("coAddr").trim(), phone: val("coPhone").trim(), email: val("coEmail").trim() };
     st.radiusKm = Math.max(0.2, parseFloat(val("radiusKm").replace(",", ".")) || 2);
     st.remindStart = chk("remindStart"); st.startTime = val("startTime") || "08:30";
     st.days = [...document.querySelectorAll(".dayBox:checked")].map(x => +x.value);

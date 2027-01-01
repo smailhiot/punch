@@ -6,7 +6,9 @@ Application de punch IN/OUT pour Android (Samsung S22) avec :
 - quand vous quittez la zone de 2 km, l'app demande : **punch OUT**, **changer de client** ou **je travaille encore (déplacement)** ; le punch OUT automatique reste offert en option ;
 - gestion des clients (nom, taux, adresse) ;
 - historique avec description, matériel, taux modifiable, Facturé / Payé ;
-- export CSV pour OpenOffice / LibreOffice Calc, sauvegarde et restauration ;
+- matériel ajouté pendant le quart, avec photo de référence (appareil photo ou galerie) ;
+- rapport PDF du temps à facturer (entreprise, client, période, sommaire, photos du matériel) ;
+- export CSV pour OpenOffice / LibreOffice Calc, sauvegarde et restauration (photos incluses dans la sauvegarde manuelle) ;
 - configuration guidée des autorisations au premier lancement (position, notifications, batterie) ;
 - widget 4x4 pour l'écran d'accueil : bouton IN/OUT, chrono et raccourcis clients.
 
