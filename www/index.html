@@ -181,11 +181,21 @@ function load(){
     clients: s.clients || [], entries: s.entries || [], active: s.active || null,
     lastLoc: s.lastLoc || null, notified: s.notified || {}, lastClientId: s.lastClientId || null,
     settings: Object.assign({}, DEFAULT_SETTINGS, s.settings || {}),
-    seenIntro: !!s.seenIntro, setupSeen: !!s.setupSeen, backupName: s.backupName || null
+    seenIntro: !!s.seenIntro, setupSeen: !!s.setupSeen, backupName: s.backupName || null,
+    account: s.account || null
   };
 }
 let S = load();
-function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) { toast("Impossible d'enregistrer : " + e.message); } syncWidget(); autoBackup(); if (typeof syncClientFences === "function" && startedServices) syncClientFences(); }
+function persist(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) { toast("Impossible d'enregistrer : " + e.message); } }
+function save(){ persist(); syncWidget(); autoBackup(); if (typeof syncClientFences === "function" && startedServices) syncClientFences(); if (typeof scheduleSync === "function") scheduleSync(); }
+/* Rôles (sans compte = mode local : tous les droits) */
+const role = () => S.account ? S.account.user.role : "owner";
+const isOwner = () => role() === "owner";
+const isSuper = () => !!(S.account && S.account.user.isSuperadmin);
+const myId = () => S.account ? S.account.user.id : null;
+const showMoney = () => isOwner() || !!(S.account && S.account.company && S.account.company.showRates);
+const canEditEntry = e => isOwner() || (!e.billed && (!e.userId || e.userId === myId()));
+const moneyOr = (n, alt = "") => showMoney() ? money(n) : alt;
 
 /* ============ Plateforme ============ */
 const CAP = window.Capacitor;
@@ -543,7 +553,7 @@ function punchOut(end, opts = {}){
   const a = S.active;
   if (!a) return;
   end = Math.max(a.start, end || Date.now());
-  const e = { id: a.id, clientId: a.clientId, clientName: a.clientName, rate: a.rate, start: a.start, end,
+  const e = { id: a.id, clientId: a.clientId, clientName: a.clientName, rate: a.rate, start: a.start, end, userId: myId() || undefined,
               desc: "", material: Math.round(matsTotal(a) * 100) / 100, materials: (a.materials || []).slice(),
               billed: false, paid: false, auto: !!opts.auto, switched: !!opts.switched, review: true };
   S.entries.push(e);
@@ -644,7 +654,11 @@ const sheetOpen = () => !$("#sheet").classList.contains("hidden");
 function go(tab){ current = tab; document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab)); window.scrollTo(0,0); render(); }
 function render(){
   setTimeout(() => hydratePhotos($("#view")), 0);
+  const cb = document.querySelector('nav button[data-tab="clients"]');
+  if (cb) cb.style.display = isOwner() ? "" : "none";
+  if (current === "clients" && !isOwner()) current = "punch";
   ({punch: renderPunch, history: renderHistory, clients: renderClients, settings: renderSettings})[current]();
+  if (current === "punch") updateSyncBadge();
 }
 
 function locLine(){
@@ -664,6 +678,8 @@ function locLine(){
 
 function banners(){
   let h = "";
+  if (S.account && S.account.expired) h += `<div class="banner"><b>Session expirée.</b> Vos punchs restent sur le téléphone ; reconnectez-vous pour les envoyer.
+    <div class="row"><button class="btn primary" data-act="login">Se reconnecter</button></div></div>`;
   if (S.active && S.active.leftPending) h += `<div class="banner"><b>Vous avez quitté la zone</b> vers ${hm(S.active.leftPending.at)}. Punch OUT, changer de client ou déplacement ?
     <div class="row"><button class="btn primary" data-act="askLeft">Répondre</button></div></div>`;
   const rev = S.entries.filter(e => e.review && (e.auto || e.switched)).slice(-3);
@@ -695,7 +711,7 @@ function renderPunch(soft){
       <div class="state on">● En service</div>
       <div class="who">${esc(a.clientName)}</div>
       <div class="clock">${dur(Date.now() - a.start).replace(" h ", ":")}</div>
-      <div class="since">depuis <button data-act="editActiveStart" style="color:var(--brand);font-weight:700;text-decoration:underline;min-height:32px">${hm(a.start)}${ymd(a.start) !== ymd(Date.now()) ? " (" + new Date(a.start).toLocaleDateString("fr-CA",{day:"numeric",month:"short"}) + ")" : ""} ✎</button> · ${money(hoursOf(a) * a.rate)}</div>
+      <div class="since">depuis <button data-act="editActiveStart" style="color:var(--brand);font-weight:700;text-decoration:underline;min-height:32px">${hm(a.start)}${ymd(a.start) !== ymd(Date.now()) ? " (" + new Date(a.start).toLocaleDateString("fr-CA",{day:"numeric",month:"short"}) + ")" : ""} ✎</button>${showMoney() ? " · " + money(hoursOf(a) * a.rate) : ""}</div>
       <button class="punch out" data-act="punchOut">OUT<small>Terminer</small></button>
       <div class="loc">${locLine()}</div>
       <div class="mats">
@@ -705,8 +721,14 @@ function renderPunch(soft){
       </div>
     </div>`;
   } else {
+    if (!S.clients.length && !isOwner()) {
+      h += `<div class="card empty"><p><b>Aucun client pour l'instant.</b><br>Votre entreprise doit ajouter ses clients. Ils apparaîtront ici automatiquement.</p>
+        <button class="btn" data-act="syncNow">Synchroniser</button></div>`;
+      $("#view").innerHTML = h; return;
+    }
     if (!S.clients.length) {
       h += `<div class="card empty"><p><b>Bienvenue !</b><br>Ajoutez d'abord vos clients avec leur taux et leur adresse.</p>
+        ${S.account ? "" : `<div class="row" style="margin:0 0 10px"><button class="btn" data-act="login">Se connecter</button><button class="btn" data-act="signup">Créer un compte</button></div>`}
         <button class="btn primary" data-act="newClient">Ajouter un client</button>
         <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><b>Vous aviez déjà Punch ?</b><br>
         <span class="small">Dans le sélecteur : menu ☰ › votre téléphone › <b>Documents › Punch</b>, puis le fichier <b>punch-sauvegarde…json</b> le plus récent</span><br>
@@ -727,23 +749,23 @@ function renderPunch(soft){
     sorted.map(c => `<button class="client ${c.id === selectedClientId ? "sel" : ""}" data-act="pick" data-id="${c.id}">
         <span class="radio"></span>
         <span class="grow"><span class="name">${esc(c.name)}</span>${nearIds.has(c.id) ? `<span class="badge here">Ici</span>` : ""}${c.isDefault ? `<span class="badge def">Par défaut</span>` : ""}
-        <span class="meta" style="display:block">${money(c.rate)}/h${c.address ? " · " + esc(c.address) : ""}</span></span>
+        <span class="meta" style="display:block">${[showMoney() ? money(c.rate) + "/h" : "", c.address ? esc(c.address) : ""].filter(Boolean).join(" · ")}</span></span>
       </button>`).join("") + `</div>`;
   }
   const ubId = a ? a.clientId : selectedClientId;
   const ubName = a ? a.clientName : ((clientById(ubId) || {}).name || "");
   if (ubId) {
     const ub = unbilledFor(ubId);
-    h += `<h2>Non facturé · ${esc(ubName)}</h2><button class="card unbilled" data-act="showUnbilled" data-id="${esc(ubId)}">
-      <span class="grow"><b style="font-size:20px">${dur(ub.hrs*3600000)}</b> <span class="muted">(${dec(ub.hrs)}) · ${money(ub.amt)}</span><br>
+    h += `<h2>${isOwner() ? "Non facturé" : "Mes heures non facturées"} · ${esc(ubName)}</h2><button class="card unbilled" data-act="showUnbilled" data-id="${esc(ubId)}">
+      <span class="grow"><b style="font-size:20px">${dur(ub.hrs*3600000)}</b> <span class="muted">(${dec(ub.hrs)})${showMoney() ? " · " + money(ub.amt) : ""}</span><br>
       <span class="small muted">${ub.n} entrée${ub.n > 1 ? "s" : ""} non facturée${ub.n > 1 ? "s" : ""}${a ? " (sans le quart en cours)" : ""}</span></span><span class="muted">›</span></button>`;
   }
-  h += `<h2>Aujourd'hui</h2><div class="card today"><div><b>${dur(hrs*3600000)}</b><span class="small muted">${dec(hrs)}</span></div><div><b>${money(amt)}</b><span class="small muted">montant</span></div><div><b>${todays.length + (a ? 1 : 0)}</b><span class="small muted">punch</span></div></div>`;
+  h += `<h2>Aujourd'hui</h2><div class="card today"><div><b>${dur(hrs*3600000)}</b><span class="small muted">${dec(hrs)}</span></div>${showMoney() ? `<div><b>${money(amt)}</b><span class="small muted">montant</span></div>` : ""}<div><b>${todays.length + (a ? 1 : 0)}</b><span class="small muted">punch</span></div></div>`;
   $("#view").innerHTML = h;
 }
 
 /* ---- Historique ---- */
-let histFilter = "all", histPeriod = "month", histClient = "all";
+let histFilter = "all", histPeriod = "month", histClient = "all", histUser = "all";
 let selMode = false, selIds = new Set();
 function periodRange(){
   const now = new Date();
@@ -754,7 +776,8 @@ function periodRange(){
 }
 function filteredEntries(){
   const [a, b] = periodRange();
-  return S.entries.filter(e => e.start >= a && e.start < b).filter(e => histClient === "all" || e.clientId === histClient).filter(e =>
+  return S.entries.filter(e => e.start >= a && e.start < b).filter(e => histClient === "all" || e.clientId === histClient)
+    .filter(e => histUser === "all" || String(e.userId || myId()) === String(histUser)).filter(e =>
     histFilter === "all" ? true : histFilter === "tobill" ? !e.billed : histFilter === "unpaid" ? (e.billed && !e.paid) : e.paid
   ).sort((x,y) => y.start - x.start);
 }
@@ -764,6 +787,11 @@ function unbilledFor(clientId){
 }
 /* Résumé prêt à facturer : heures × taux, matériel séparé, total */
 function billSummary(list){
+  if (!showMoney()) {
+    const hrs = list.reduce((x,e) => x + hoursOf(e), 0), mat = list.reduce((x,e) => x + (Number(e.material) || 0), 0);
+    return `<div class="card bill"><div class="bill-row"><span>Heures<br><span class="small muted">${dec(hrs)} · ${list.length} entrée${list.length > 1 ? "s" : ""}</span></span><b>${dur(hrs*3600000)}</b></div>
+      <div class="bill-row total"><span>Matériel</span><b>${money(mat)}</b></div></div>`;
+  }
   const hrs = list.reduce((x,e) => x + hoursOf(e), 0);
   const labor = list.reduce((x,e) => x + hoursOf(e) * (Number(e.rate) || 0), 0);
   const mat = list.reduce((x,e) => x + (Number(e.material) || 0), 0);
@@ -777,7 +805,7 @@ function billSummary(list){
     ${line("Matériel", money(mat))}
     ${line("Total", money(labor + mat), "", true)}
     <button class="btn block" style="margin:10px 0 0" data-act="pdfReport">📄 Rapport PDF</button>
-    ${(n => n ? `<button class="btn primary block" style="margin:6px 0 10px" data-act="billAll">Marquer ${n} entrée${n > 1 ? "s" : ""} « Facturé »</button>` : `<div class="small muted" style="padding:0 0 10px">✓ Tout est facturé dans ce rapport</div>`)(list.filter(e => !e.billed).length)}
+    ${(n => !isOwner() ? "" : n ? `<button class="btn primary block" style="margin:6px 0 10px" data-act="billAll">Marquer ${n} entrée${n > 1 ? "s" : ""} « Facturé »</button>` : `<div class="small muted" style="padding:0 0 10px">✓ Tout est facturé dans ce rapport</div>`)(list.filter(e => !e.billed).length)}
   </div>`;
 }
 function renderHistory(){
@@ -787,27 +815,29 @@ function renderHistory(){
   const known = new Map(S.clients.map(c => [c.id, c.name]));
   S.entries.forEach(e => { if (!known.has(e.clientId)) known.set(e.clientId, e.clientName + " (supprimé)"); });
   const opts = [...known].sort((x,y) => x[1].localeCompare(y[1], "fr")).map(([id,n]) => `<option value="${esc(id)}" ${histClient === id ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const team = (S.account && isOwner() && S.account.team) || [];
   let h = `<select id="histClient" style="margin:0 0 8px"><option value="all">Tous les clients</option>${opts}</select>
+    ${team.length > 1 ? `<select id="histUser" style="margin:0 0 8px"><option value="all">Tous les employés</option>${team.map(u => `<option value="${u.id}" ${String(histUser) === String(u.id) ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select>` : ""}
     <div class="chips">${[["week","Semaine"],["month","Ce mois"],["last","Mois dernier"],["allp","Tout"]].map(([k,l]) => `<button class="chip ${histPeriod === (k === "allp" ? "all" : k) ? "on" : ""}" data-act="period" data-id="${k === "allp" ? "all" : k}">${l}</button>`).join("")}</div>
     <div class="chips">${[["all","Toutes"],["tobill","À facturer"],["unpaid","Facturé, non payé"],["paid","Payé"]].map(([k,l]) => `<button class="chip ${histFilter === k ? "on" : ""}" data-act="filter" data-id="${k}">${l}</button>`).join("")}</div>`;
   if (list.length) {
     const tot = list.reduce((x,e) => x + totalOf(e), 0), hrs = list.reduce((x,e) => x + hoursOf(e), 0);
     h += billSummary(list);
-    if (!selMode) h += `<div class="small muted" style="margin:-4px 4px 4px">Appui long sur une entrée pour en sélectionner plusieurs.</div>`;
+    if (!selMode && isOwner()) h += `<div class="small muted" style="margin:-4px 4px 4px">Appui long sur une entrée pour en sélectionner plusieurs.</div>`;
   } else h += `<div class="card empty">Aucune entrée pour cette sélection.</div>`;
   let lastDay = null, group = [];
   const flush = () => {
     if (!group.length) return;
     const tot = group.reduce((x,e) => x + totalOf(e), 0), hrs = group.reduce((x,e) => x + hoursOf(e), 0);
-    h += `<div class="day"><span>${esc(dayLabel(group[0].start))}</span><span>${dur(hrs*3600000)} (${dec(hrs)}) · ${money(tot)}</span></div><div class="card list">` +
+    h += `<div class="day"><span>${esc(dayLabel(group[0].start))}</span><span>${dur(hrs*3600000)} (${dec(hrs)})${showMoney() ? " · " + money(tot) : ""}</span></div><div class="card list">` +
       group.map(e => `<div class="entry ${selIds.has(e.id) ? "sel" : ""}" data-entry="${e.id}">
         ${selMode ? `<span class="check">${selIds.has(e.id) ? "✓" : ""}</span>` : ""}
         <button class="grow" style="text-align:left" data-act="openEntry" data-id="${e.id}">
-          <div class="t">${esc(e.clientName)}${e.auto ? ` <span class="badge">auto</span>` : ""}</div>
+          <div class="t">${esc(e.clientName)}${e.auto ? ` <span class="badge">auto</span>` : ""}${S.account && isOwner() && e.userName && e.userId !== myId() ? ` <span class="badge">${esc(e.userName)}</span>` : ""}</div>
           <div class="d">${hm(e.start)}–${hm(e.end)} · ${dur(e.end - e.start)}${e.material ? " · mat. " + money(e.material) : ""}${e.desc ? " · " + esc(e.desc) : ""}</div></button>
-        <div><div class="amt">${money(totalOf(e))}</div><div class="flags">
-          <button class="flag f ${e.billed ? "on" : ""}" data-act="toggleBilled" data-id="${e.id}">${e.billed ? "Facturé" : "Non fact."}</button>
-          <button class="flag p ${e.paid ? "on" : ""}" data-act="togglePaid" data-id="${e.id}">${e.paid ? "Payé" : "Non payé"}</button></div></div></div>`).join("") + `</div>`;
+        <div><div class="amt">${moneyOr(totalOf(e))}</div><div class="flags">
+          <button class="flag f ${e.billed ? "on" : ""}" ${isOwner() ? `data-act="toggleBilled" data-id="${e.id}"` : "disabled"}>${e.billed ? "Facturé" : "Non fact."}</button>
+          <button class="flag p ${e.paid ? "on" : ""}" ${isOwner() ? `data-act="togglePaid" data-id="${e.id}"` : "disabled"}>${e.paid ? "Payé" : "Non payé"}</button></div></div></div>`).join("") + `</div>`;
     group = [];
   };
   for (const e of list) { const d = ymd(e.start); if (d !== lastDay) { flush(); lastDay = d; } group.push(e); }
@@ -864,6 +894,7 @@ function applySel(kind){
     if (!row || current !== "history") return;
     fired = false; startX = ev.clientX; startY = ev.clientY;
     clearTimeout(timer);
+    if (!isOwner()) return;
     timer = setTimeout(() => { fired = true; const id = row.dataset.entry; selMode ? toggleSel(id) : enterSelection(id); }, 500);
   });
   const cancel = () => clearTimeout(timer);
@@ -892,9 +923,21 @@ function renderSettings(){
   $("#title").textContent = "Réglages"; $("#hdr").textContent = NATIVE ? "App Android" : "Version web";
   const st = S.settings;
   const dn = ["D","L","M","M","J","V","S"];
-  const co = st.company || {};
+  const acc = S.account;
+  const co = (acc ? acc.company : st.company) || {};
   $("#view").innerHTML = `
-  <h2>Mon entreprise (rapports PDF)</h2>
+  <h2>Compte</h2>
+  <div class="card">
+    ${acc ? `<div><b>${esc(acc.user.name)}</b> <span class="badge">${roleLabel(acc.user)}</span></div>
+      <div class="small muted">${esc(acc.user.email)}${acc.company ? " · " + esc(acc.company.name) : ""}</div>
+      <div class="small" style="margin-top:6px;color:${acc.expired || acc.error ? "var(--out)" : "var(--in)"}">${acc.expired ? "⚠ Session expirée : reconnectez-vous" : acc.error ? "⚠ " + esc(acc.error) : acc.lastSync ? "✓ Synchronisé à " + hm(acc.lastSync) : "Pas encore synchronisé"}</div>
+      <div class="row" style="margin-top:10px">${acc.expired ? `<button class="btn primary" data-act="login">Se reconnecter</button>` : `<button class="btn" data-act="syncNow">Synchroniser</button>`}<button class="btn" data-act="logout">Se déconnecter</button></div>
+      ${isSuper() ? `<button class="btn block" style="margin-top:8px" data-act="openAdmin">Administration de Punch : entreprises</button>` : ""}`
+    : `<div class="small muted">Mode local : vos données restent sur ce téléphone. Avec un compte, elles sont sauvegardées sur le serveur et partagées avec votre équipe.</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-act="login">Se connecter</button><button class="btn" data-act="signup">Créer un compte</button></div>`}
+  </div>
+  ${acc && isOwner() ? teamSection() : ""}
+  ${isOwner() ? `<h2>Mon entreprise (rapports PDF)</h2>
   <div class="card">
     <label class="f">Nom</label><input id="coName" value="${esc(co.name || "")}" placeholder="ex. Rénovations Tremblay">
     <label class="f">Adresse</label><input id="coAddr" value="${esc(co.addr || "")}" placeholder="ex. 123 rue Principale, Boucherville">
@@ -902,7 +945,7 @@ function renderSettings(){
       <div><label class="f">Téléphone</label><input id="coPhone" inputmode="tel" value="${esc(co.phone || "")}"></div>
       <div><label class="f">Courriel</label><input id="coEmail" inputmode="email" value="${esc(co.email || "")}"></div>
     </div>
-  </div>
+  </div>` : ""}
   <h2>Domicile</h2>
   <div class="card">
     <div class="small muted">Quand vous êtes à la maison, l'app vous demande pour quel client puncher (client par défaut présélectionné).</div>
@@ -1018,21 +1061,24 @@ function openEntry(id, justPunched){
   const opts = S.clients.map(c => `<option value="${c.id}" ${c.id === e.clientId ? "selected" : ""}>${esc(c.name)}</option>`).join("")
     + (e.clientId && !clientById(e.clientId) ? `<option value="${esc(e.clientId)}" selected>${esc(e.clientName)} (supprimé)</option>` : "");
   openSheet(`<div class="sheet-head"><h3>${justPunched ? "Punch OUT ✓" : isNew ? "Entrée manuelle" : "Modifier l'entrée"}</h3>
-    ${isNew ? "" : `<button class="icon-btn" data-act="delEntry" data-id="${e.id}" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>`}</div>
-    ${justPunched ? `<div class="muted">${esc(e.clientName)} · ${dur(e.end - e.start)} · ${money(totalOf(e))}</div>` : ""}
+    ${isNew || !canEditEntry(e) ? "" : `<button class="icon-btn" data-act="delEntry" data-id="${e.id}" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>`}</div>
+    ${justPunched ? `<div class="muted">${esc(e.clientName)} · ${dur(e.end - e.start)}${showMoney() ? " · " + money(totalOf(e)) : ""}</div>` : ""}
     ${timeFields(e.start, e.end)}
     ${(e.materials || []).length ? `<div class="small muted" style="margin-top:12px">Matériel ajouté pendant le punch :</div><div class="mlist">${e.materials.map(m => `<div class="mi">${photosOf(m).map(id => `<button data-act="viewPhoto" data-id="${photosOf(m).join(",")}" data-cap="${esc((m.note || "Matériel") + " · " + money(m.amount))}" style="padding:0"><img class="mthumb" data-photo="${id}" alt=""></button>`).join("")}<span style="flex:1">${esc(m.note || "Matériel")}</span><b>${money(m.amount)}</b></div>`).join("")}</div>` : ""}
     <label class="f">Client</label><select id="eClient">${opts}</select>
     <label class="f">Description des travaux</label><textarea id="eDesc" placeholder="Qu'avez-vous fait ?">${esc(e.desc)}</textarea>
     <div class="row">
       <div><label class="f">Matériel ($)</label><input id="eMat" type="number" inputmode="decimal" step="0.01" min="0" value="${e.material || ""}" placeholder="0,00"></div>
-      <div><label class="f">Taux ($/h)</label><input id="eRate" type="number" inputmode="decimal" step="0.01" min="0" value="${e.rate}"></div>
+      <div ${showMoney() ? "" : 'style="display:none"'}><label class="f">Taux ($/h)</label><input id="eRate" type="number" inputmode="decimal" step="0.01" min="0" value="${e.rate ?? ""}"></div>
     </div>
-    <div class="switch"><span>Facturé</span><input type="checkbox" id="eBilled" ${e.billed ? "checked" : ""}></div>
-    <div class="switch"><span>Payé</span><input type="checkbox" id="ePaid" ${e.paid ? "checked" : ""}></div>
-    <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveEntry" data-id="${isNew ? "" : e.id}">Enregistrer</button></div>`, "entry");
+    <div ${isOwner() ? "" : 'style="display:none"'}>
+      <div class="switch"><span>Facturé</span><input type="checkbox" id="eBilled" ${e.billed ? "checked" : ""}></div>
+      <div class="switch"><span>Payé</span><input type="checkbox" id="ePaid" ${e.paid ? "checked" : ""}></div>
+    </div>
+    ${!isNew && !canEditEntry(e) ? `<div class="banner" style="margin-top:12px">Cette entrée est facturée : seule l'entreprise peut la modifier.</div>` : ""}
+    <div class="actions"><button class="btn" data-act="close">${!isNew && !canEditEntry(e) ? "Fermer" : "Annuler"}</button>${isNew || canEditEntry(e) ? `<button class="btn primary" data-act="saveEntry" data-id="${isNew ? "" : e.id}">Enregistrer</button>` : ""}</div>`, "entry");
   const sel = $("#eClient");
-  if (sel) sel.addEventListener("change", () => { const c = clientById(sel.value); if (c) $("#eRate").value = c.rate; });
+  if (sel) sel.addEventListener("change", () => { const c = clientById(sel.value); if (c) $("#eRate").value = c.rate ?? ""; });
   bindTimeFields();
 }
 
@@ -1058,10 +1104,16 @@ const PhotoDB = (() => {
   };
 })();
 const photoCache = new Map();
+const photoMissing = new Set();
 async function photoUrl(id){
   if (!id) return null;
   if (photoCache.has(id)) return photoCache.get(id);
   let d = null; try { d = await PhotoDB.get(id); } catch(e) {}
+  if (!d && S.account && !S.account.expired && !photoMissing.has(id)) {
+    // Photo prise sur un autre téléphone : la chercher sur le serveur
+    try { const r = await api("GET", "photos/" + encodeURIComponent(id)); d = r.data; await PhotoDB.put(id, d); (S.account.uploaded = S.account.uploaded || {})[id] = 1; }
+    catch(e) { photoMissing.add(id); }
+  }
   if (d) photoCache.set(id, d);
   return d || null;
 }
@@ -1274,7 +1326,7 @@ async function pdfReport(){
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: "mm", format: "letter" });
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 16;
-    const co = S.settings.company || {};
+    const co = (S.account ? S.account.company : S.settings.company) || {};
     const who = histClient === "all" ? "Tous les clients" : ((clientById(histClient) || {}).name || list[0].clientName);
     const per = { week: "Cette semaine", month: "Ce mois", last: "Mois dernier", all: "Toute la période" }[histPeriod];
     const state = { all: "", tobill: "À facturer", unpaid: "Facturé, non payé", paid: "Payé" }[histFilter];
@@ -1307,9 +1359,11 @@ async function pdfReport(){
 
     // Tableau des entrées
     const num2 = n => (Math.round(n * 100) / 100).toFixed(2);
+    const multiUser = new Set(list.map(e => e.userId || 0)).size > 1;
     const rows = list.map(e => [
       pdfTxt(new Date(e.start).toLocaleDateString("fr-CA", { day: "2-digit", month: "short" })),
       histClient === "all" ? pdfTxt(e.clientName) : null,
+      multiUser ? pdfTxt(e.userName || "") : null,
       hm(e.start) + "–" + hm(e.end),
       dec(hoursOf(e)).replace(" h", ""),
       pdfTxt(money(e.rate)),
@@ -1318,7 +1372,7 @@ async function pdfReport(){
       pdfTxt(money(totalOf(e))),
       pdfTxt(e.desc || "")
     ].filter(v => v !== null));
-    const head = ["Date", histClient === "all" ? "Client" : null, "Horaire", "Durée (h)", "Taux", "Main-d'oeuvre", "Matériel", "Total", "Description"].filter(v => v !== null);
+    const head = ["Date", histClient === "all" ? "Client" : null, multiUser ? "Employé" : null, "Horaire", "Durée (h)", "Taux", "Main-d'oeuvre", "Matériel", "Total", "Description"].filter(v => v !== null);
     doc.autoTable({
       startY: y, head: [head], body: rows, margin: { left: M, right: M },
       styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, textColor: [27, 31, 29], lineColor: [226, 229, 224], lineWidth: 0.1 },
@@ -1412,8 +1466,11 @@ function exportCsv(){
   if (!list.length) return toast("Rien à exporter");
   const num = n => (Math.round(n * 100) / 100).toFixed(2).replace(".", ",");
   const q = s => '"' + String(s ?? "").replace(/"/g, '""') + '"';
-  const rows = [["Date","Client","Description des travaux","Début","Fin","Heures","Taux","Matériel","Total journée","Facturé","Payé"].map(q).join(";")];
-  for (const e of list) rows.push([ymd(e.start), q(e.clientName), q(e.desc), hm(e.start), hm(e.end), num(hoursOf(e)), num(e.rate), num(e.material || 0), num(totalOf(e)), e.billed ? "Oui" : "Non", e.paid ? "Oui" : "Non"].join(";"));
+  const team = S.account && isOwner() && new Set(list.map(e => e.userId || 0)).size > 1;
+  const M = showMoney();
+  const head = ["Date", "Client", team ? "Employé" : null, "Description des travaux", "Début", "Fin", "Heures", M ? "Taux" : null, "Matériel", M ? "Total journée" : null, "Facturé", "Payé"].filter(v => v !== null);
+  const rows = [head.map(q).join(";")];
+  for (const e of list) rows.push([ymd(e.start), q(e.clientName), team ? q(e.userName || "") : null, q(e.desc), hm(e.start), hm(e.end), num(hoursOf(e)), M ? num(e.rate) : null, num(e.material || 0), M ? num(totalOf(e)) : null, e.billed ? "Oui" : "Non", e.paid ? "Oui" : "Non"].filter(v => v !== null).join(";"));
   saveFile("punch-" + ymd(Date.now()) + ".csv", "﻿" + rows.join("\r\n"), "text/csv");
 }
 async function backup(){
@@ -1545,6 +1602,23 @@ const ACT = {
   selSet: id => applySel(id),
   showUnbilled: id => { histClient = id; histFilter = "tobill"; histPeriod = "all"; go("history"); },
   pdfReport: () => pdfReport(),
+  login: () => openLogin(false),
+  signup: () => openLogin(true),
+  doLogin: () => doAuth(false),
+  doSignup: () => doAuth(true),
+  logout: () => logout(),
+  syncNow: () => { if (!S.account) return; toast("Synchronisation…"); syncNow().then(() => toast(S.account && S.account.error ? "⚠ " + S.account.error : "Synchronisé ✓")); },
+  addMember: () => openMember(null),
+  editMember: id => openMember(id),
+  saveMember: id => saveMember(id),
+  openAdmin: () => openAdmin(),
+  adminToggle: async v => { const [id, on] = v.split(":"); try { await api("PUT", "admin/companies/" + id, { active: on === "1" }); } catch(e) { return toast(e.message); } openAdmin(); },
+  adminPass: async id => { const p = prompt("Nouveau mot de passe du responsable (8 caractères min.) :"); if (!p) return; try { await api("PUT", "admin/companies/" + id + "/owner-password", { password: p }); toast("Mot de passe changé ✓"); } catch(e) { toast(e.message); } },
+  adminCreate: async () => {
+    try { await api("POST", "admin/companies", { company: val("adCo").trim(), name: val("adName").trim(), email: val("adEmail").trim(), password: val("adPass") }); }
+    catch(e) { $("#adErr").textContent = e.message; return; }
+    toast("Entreprise créée ✓"); openAdmin();
+  },
   billAll: () => {
     // Seulement les entrées du rapport affiché (client + période + état choisis)
     const l = filteredEntries().filter(e => !e.billed);
@@ -1579,10 +1653,11 @@ const ACT = {
     if (end <= start) return toast("Le punch OUT doit être après le punch IN");
     if (end - start > 24 * 3600000 && !confirm("Ce quart dure " + dur(end - start) + ". Est-ce correct ?")) return;
     let e = id ? S.entries.find(x => x.id === id) : null;
-    if (!e) { e = { id: uid(), auto: false }; S.entries.push(e); }
+    if (e && !canEditEntry(e)) return toast("Entrée facturée : modification impossible");
+    if (!e) { e = { id: uid(), auto: false, userId: myId() || undefined }; S.entries.push(e); }
     const c = clientById(val("eClient"));
     Object.assign(e, { clientId: val("eClient"), clientName: c ? c.name : e.clientName, start, end,
-      rate: parseFloat(val("eRate").replace(",", ".")) || 0, desc: val("eDesc").trim(),
+      rate: val("eRate") === "" && !showMoney() ? e.rate : (parseFloat(val("eRate").replace(",", ".")) || 0), desc: val("eDesc").trim(),
       material: parseFloat(val("eMat").replace(",", ".")) || 0, billed: chk("eBilled") || chk("ePaid"), paid: chk("ePaid"), review: false });
     save(); closeSheet(); toast("Enregistré ✓");
   },
@@ -1626,7 +1701,14 @@ const ACT = {
   saveSettings: async () => {
     const st = S.settings;
     st.leaveMode = val("leaveMode") || "ask";
-    st.company = { name: val("coName").trim(), addr: val("coAddr").trim(), phone: val("coPhone").trim(), email: val("coEmail").trim() };
+    if ($("#coName")) {
+      const coNew = { name: val("coName").trim(), addr: val("coAddr").trim(), phone: val("coPhone").trim(), email: val("coEmail").trim() };
+      if (S.account && isOwner()) {
+        const shr = $("#coShowRates");
+        try { const r = await api("PUT", "company", Object.assign({}, coNew, { name: coNew.name || S.account.company.name }, shr ? { showRates: shr.checked } : {})); S.account.company = r.company; }
+        catch(e) { toast("Entreprise non enregistrée : " + e.message, 5000); }
+      } else st.company = coNew;
+    }
     st.radiusKm = Math.max(0.2, parseFloat(val("radiusKm").replace(",", ".")) || 2);
     st.remindStart = chk("remindStart"); st.startTime = val("startTime") || "08:30";
     st.days = [...document.querySelectorAll(".dayBox:checked")].map(x => +x.value);
@@ -1651,6 +1733,7 @@ const ACT = {
 };
 document.addEventListener("change", ev => {
   if (ev.target.id === "histClient") { histClient = ev.target.value; renderHistory(); }
+  if (ev.target.id === "histUser") { histUser = ev.target.value; renderHistory(); }
 });
 document.addEventListener("click", ev => {
   const nb = ev.target.closest("nav button");
@@ -1767,6 +1850,238 @@ function initWidgetBridge(){
   syncWidget();
 }
 
+/* ============ Compte et synchronisation (serveur Punch) ============ */
+const SERVER_KEY = "punch.server";
+const DEFAULT_SERVER = "";   // adresse du serveur par défaut, ex. https://punch.exemple.com/api
+const savedServer = () => { try { return localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER; } catch(e) { return DEFAULT_SERVER; } };
+function hashStr(str){ let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ":" + str.length; }
+const stripClient = c => { const d = Object.assign({}, c); delete d.id; return d; };
+const stripEntry = e => { const d = Object.assign({}, e); delete d.id; delete d.userId; delete d.userName; delete d.review; return d; };
+const roleLabel = u => u.isSuperadmin ? "Administrateur de Punch" : u.role === "owner" ? "Responsable de l'entreprise" : "Employé";
+
+async function api(method, path, body, server, token){
+  const acc = S.account;
+  const base = (server || (acc && acc.server) || "").replace(/\/+$/, "");
+  if (!base) throw new Error("Adresse du serveur manquante");
+  let r;
+  try {
+    r = await fetch(base + "/" + path, { method, headers: Object.assign({ "Content-Type": "application/json" },
+      (token || (acc && acc.token)) ? { Authorization: "Bearer " + (token || acc.token) } : {}),
+      body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch(e) { throw new Error("Serveur injoignable (pas de réseau ?)"); }
+  let j = {}; try { j = await r.json(); } catch(e) {}
+  if (r.status === 401 && acc && !token && path !== "auth/login") { acc.expired = true; persist(); }
+  if (!r.ok) { const err = new Error(j.error || ("Erreur " + r.status)); err.status = r.status; throw err; }
+  return j;
+}
+
+let syncTimer = null, syncing = false, syncAgain = false;
+function scheduleSync(delay = 2500){
+  if (!S.account || S.account.expired) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, delay);
+}
+async function uploadPhotos(){
+  const acc = S.account; acc.uploaded = acc.uploaded || {};
+  const ids = new Set();
+  S.entries.concat(S.active ? [S.active] : []).forEach(e => {
+    if (!isOwner() && e.userId && e.userId !== myId()) return;
+    (e.materials || []).forEach(m => photosOf(m).forEach(id => ids.add(id)));
+  });
+  for (const id of ids) {
+    if (acc.uploaded[id]) continue;
+    let d = null; try { d = await PhotoDB.get(id); } catch(e) {}
+    if (!d) continue;
+    await api("POST", "photos", { id, data: d });
+    acc.uploaded[id] = 1;
+  }
+}
+async function syncNow(){
+  const acc = S.account;
+  if (!acc || acc.expired) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; acc.syncing = true; updateSyncBadge();
+  try {
+    acc.hashes = acc.hashes || { c: {}, e: {} };
+    const H = acc.hashes, owner = isOwner();
+    const pushC = [], pushE = [];
+    if (owner) {
+      for (const c of S.clients) { const d = stripClient(c), h = hashStr(JSON.stringify(d)); if (H.c[c.id] !== h) pushC.push({ id: c.id, data: d, _h: h }); }
+      for (const id of Object.keys(H.c)) if (!S.clients.some(c => c.id === id)) pushC.push({ id, data: {}, deleted: true });
+    }
+    for (const e of S.entries) {
+      if (!owner && e.userId && e.userId !== myId()) continue;
+      const d = stripEntry(e), h = hashStr(JSON.stringify(d));
+      if (H.e[e.id] !== h) pushE.push({ id: e.id, data: d, _h: h });
+    }
+    for (const id of Object.keys(H.e)) if (!S.entries.some(e => e.id === id)) pushE.push({ id, data: {}, deleted: true });
+    await uploadPhotos();
+    const body = { since: acc.since || 0, clients: pushC.map(({ id, data, deleted }) => ({ id, data, deleted: !!deleted })),
+                   entries: pushE.map(({ id, data, deleted }) => ({ id, data, deleted: !!deleted })) };
+    const act = S.active ? (({ materials, leftPending, ...rest }) => rest)(S.active) : null;
+    const actSig = hashStr(JSON.stringify(act));
+    if (actSig !== acc.activeSig) body.active = act;
+    const r = await api("POST", "sync", body);
+    const rejected = new Set((r.rejected || []).map(x => x.type + ":" + x.id));
+    pushC.forEach(x => { if (rejected.has("client:" + x.id)) return; if (x.deleted) delete H.c[x.id]; else H.c[x.id] = x._h; });
+    pushE.forEach(x => { if (rejected.has("entry:" + x.id)) return; if (x.deleted) delete H.e[x.id]; else H.e[x.id] = x._h; });
+    acc.activeSig = actSig;
+    applyPull(r, false);
+    if (r.force) applyPull(r.force, true);
+    acc.since = r.now; acc.lastSync = Date.now(); acc.error = null;
+    if (r.rejected && r.rejected.length) toast(r.rejected.length + " changement(s) refusé(s) par le serveur (droits)", 5000);
+  } catch(e) {
+    acc.error = e.message;
+  } finally {
+    syncing = false; acc.syncing = false; persist(); updateSyncBadge();
+    if (!sheetOpen()) render();
+    if (syncAgain) { syncAgain = false; scheduleSync(800); }
+  }
+}
+/* Fusion des données du serveur ; force = version du serveur même si le téléphone a une modification en attente */
+function applyPull(r, force){
+  const acc = S.account, H = acc.hashes;
+  if (r.company) acc.company = r.company;
+  if (r.user) acc.user = r.user;
+  if (r.team) acc.team = r.team;
+  for (const row of (r.clients || [])) {
+    const i = S.clients.findIndex(c => c.id === row.id);
+    const dirty = i >= 0 && H.c[row.id] !== hashStr(JSON.stringify(stripClient(S.clients[i])));
+    if (dirty && !force) continue;
+    if (row.deleted) { if (i >= 0) S.clients.splice(i, 1); delete H.c[row.id]; continue; }
+    const c = Object.assign({ id: row.id }, row.data);
+    if (i >= 0) S.clients[i] = c; else S.clients.push(c);
+    H.c[row.id] = hashStr(JSON.stringify(stripClient(c)));
+  }
+  for (const row of (r.entries || [])) {
+    const i = S.entries.findIndex(e => e.id === row.id);
+    const dirty = i >= 0 && H.e[row.id] !== hashStr(JSON.stringify(stripEntry(S.entries[i])));
+    if (dirty && !force) continue;
+    if (row.deleted) { if (i >= 0) S.entries.splice(i, 1); delete H.e[row.id]; continue; }
+    const e = Object.assign({ id: row.id }, row.data);
+    if (i >= 0 && S.entries[i].review) e.review = true;
+    if (i >= 0) S.entries[i] = e; else S.entries.push(e);
+    H.e[row.id] = hashStr(JSON.stringify(stripEntry(e)));
+  }
+  persist(); syncWidget();
+}
+function updateSyncBadge(){
+  const acc = S.account, el = $("#hdr");
+  if (!el || current !== "punch") return;
+  if (!acc) return;
+  el.textContent = acc.expired ? "⚠ Reconnectez-vous" : acc.syncing ? "Synchro…" : acc.error ? "⚠ Hors ligne" : "✓ Synchronisé";
+}
+
+/* ---- Connexion / inscription ---- */
+function openLogin(signup){
+  openSheet(`<h3>${signup ? "Créer un compte" : "Se connecter"}</h3>
+    <div class="muted">${signup ? "Pour une entreprise, ou pour vous seul comme travailleur autonome." : "Votre compte Punch (entreprise ou employé)."}</div>
+    <label class="f">Adresse du serveur</label><input id="lgServer" type="url" autocomplete="off" placeholder="https://…/api" value="${esc((S.account && S.account.server) || savedServer())}">
+    ${signup ? `<label class="f">Votre nom</label><input id="lgName" autocomplete="name">
+    <label class="f">Nom de l'entreprise (vide = travailleur autonome)</label><input id="lgCompany" autocomplete="organization">` : ""}
+    <label class="f">Courriel</label><input id="lgEmail" type="email" autocomplete="username" inputmode="email" value="${esc((S.account && S.account.user && S.account.user.email) || "")}">
+    <label class="f">Mot de passe${signup ? " (8 caractères min.)" : ""}</label><input id="lgPass" type="password" autocomplete="${signup ? "new-password" : "current-password"}">
+    <div id="lgErr" class="small" style="color:var(--out);margin-top:8px"></div>
+    <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="${signup ? "doSignup" : "doLogin"}">${signup ? "Créer le compte" : "Se connecter"}</button></div>
+    <div class="small muted" style="margin-top:12px;text-align:center">${signup ? `Déjà un compte ? <button data-act="login" style="color:var(--brand);font-weight:700">Se connecter</button>` : `Pas de compte ? <button data-act="signup" style="color:var(--brand);font-weight:700">Créer un compte</button>`}</div>`, "login");
+}
+async function doAuth(signup){
+  const server = val("lgServer").trim().replace(/\/+$/, "");
+  const errEl = $("#lgErr");
+  if (!/^https?:\/\//.test(server)) { errEl.textContent = "Entrez l'adresse du serveur (https://…)"; return; }
+  const body = { email: val("lgEmail").trim(), password: val("lgPass"), device: NATIVE ? "Android" : "Web" };
+  if (signup) { body.name = val("lgName").trim(); body.company = val("lgCompany").trim(); }
+  errEl.textContent = "Connexion…";
+  let r;
+  try { r = await api("POST", signup ? "auth/signup" : "auth/login", body, server, "-"); }
+  catch(e) { errEl.textContent = e.message; return; }
+  try { localStorage.setItem(SERVER_KEY, server); } catch(e) {}
+  const had = S.clients.length + S.entries.length;
+  const sameUser = S.account && S.account.user && S.account.user.id === r.user.id && S.account.server === server;
+  let keep = true;
+  if (had && !sameUser) {
+    if (r.user.role === "owner") {
+      keep = confirm(`Envoyer vos données de ce téléphone (${S.clients.length} clients, ${S.entries.length} entrées) vers ce compte ?\n\nOK = les envoyer · Annuler = les remplacer par celles du compte`);
+    } else {
+      keep = false;
+      if (!confirm("Les données de ce téléphone seront remplacées par celles de votre compte. Continuer ?")) { errEl.textContent = ""; return; }
+    }
+  }
+  if (!keep) { S.clients = []; S.entries = []; }
+  const prev = sameUser ? S.account : null;
+  S.account = { server, token: r.token, user: r.user, company: r.company, since: prev ? prev.since : 0,
+                hashes: prev ? prev.hashes : { c: {}, e: {} }, uploaded: prev ? prev.uploaded : {}, team: prev ? prev.team : [] };
+  if (keep) S.entries.forEach(e => { if (!e.userId) e.userId = r.user.id; });
+  if (r.company && r.user.role === "owner" && keep && S.settings.company && !r.company.addr && (S.settings.company.addr || S.settings.company.phone)) {
+    api("PUT", "company", { addr: S.settings.company.addr || "", phone: S.settings.company.phone || "", email: S.settings.company.email || r.company.email }).catch(() => {});
+  }
+  persist(); closeSheet();
+  toast("Connecté : " + r.user.name + " ✓");
+  await syncNow();
+  go("punch");
+}
+async function logout(){
+  if (!S.account) return;
+  const wipe = confirm("Se déconnecter.\n\nOK = effacer aussi les données de ce téléphone · Annuler = les garder (mode local)");
+  try { await api("POST", "auth/logout"); } catch(e) {}
+  S.account = null;
+  if (wipe) { S.clients = []; S.entries = []; S.active = null; }
+  persist(); render(); toast("Déconnecté");
+}
+
+/* ---- Équipe (responsable de l'entreprise) ---- */
+function teamSection(){
+  const acc = S.account, team = acc.team || [], c = acc.company || {};
+  return `<h2>Équipe</h2><div class="card">
+    <div class="switch"><span>Les employés voient les taux et les montants</span><input type="checkbox" id="coShowRates" ${c.showRates ? "checked" : ""}></div>
+    <div class="mlist" style="margin-top:6px">${team.map(u => `<button class="client" style="min-height:0;padding:10px 12px" data-act="editMember" data-id="${u.id}">
+      <span class="grow"><span class="name" style="font-size:15px">${esc(u.name)}</span>${u.id === myId() ? ` <span class="badge">vous</span>` : ""}${!u.active ? ` <span class="badge">désactivé</span>` : ""}
+      <span class="meta" style="display:block">${u.role === "owner" ? "Responsable" : "Employé"}${u.punch ? ` · <span style="color:var(--in);font-weight:700">● en service chez ${esc(u.punch.clientName || "")} depuis ${hm(u.punch.start)}</span>` : ""}</span></span><span class="muted">›</span></button>`).join("")}</div>
+    <button class="btn block" style="margin-top:10px" data-act="addMember">+ Ajouter un employé</button>
+  </div>`;
+}
+function openMember(id){
+  const u = id ? (S.account.team || []).find(x => String(x.id) === String(id)) : null;
+  openSheet(`<h3>${u ? esc(u.name) : "Nouvel employé"}</h3>
+    ${u ? "" : `<div class="muted">Donnez-lui ensuite son courriel et ce mot de passe temporaire pour se connecter.</div>`}
+    <label class="f">Nom</label><input id="tmName" value="${esc(u ? u.name : "")}">
+    ${u ? "" : `<label class="f">Courriel</label><input id="tmEmail" type="email" inputmode="email">`}
+    <label class="f">${u ? "Nouveau mot de passe (vide = inchangé)" : "Mot de passe temporaire (8 caractères min.)"}</label><input id="tmPass" type="text" autocomplete="off">
+    <label class="f">Rôle</label><select id="tmRole"><option value="employee" ${u && u.role === "owner" ? "" : "selected"}>Employé (punch seulement)</option><option value="owner" ${u && u.role === "owner" ? "selected" : ""}>Responsable (gestion de l'entreprise)</option></select>
+    ${u && u.id !== myId() ? `<div class="switch"><span>Compte actif</span><input type="checkbox" id="tmActive" ${u.active ? "checked" : ""}></div>` : ""}
+    <div id="tmErr" class="small" style="color:var(--out);margin-top:8px"></div>
+    <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="saveMember" data-id="${u ? u.id : ""}">Enregistrer</button></div>`, "member");
+}
+async function saveMember(id){
+  const body = { name: val("tmName").trim(), role: val("tmRole") };
+  if (val("tmPass")) body.password = val("tmPass");
+  const act = $("#tmActive"); if (act) body.active = act.checked;
+  try {
+    if (id) await api("PUT", "team/" + id, body);
+    else { body.email = val("tmEmail").trim(); await api("POST", "team", body); }
+  } catch(e) { $("#tmErr").textContent = e.message; return; }
+  closeSheet(); toast(id ? "Employé modifié ✓" : "Employé ajouté ✓"); await syncNow();
+}
+
+/* ---- Administration de Punch (vous) ---- */
+async function openAdmin(){
+  openSheet(`<h3>Entreprises</h3><div class="muted">Chargement…</div>`, "admin");
+  let r; try { r = await api("GET", "admin/companies"); } catch(e) { openSheet(`<h3>Entreprises</h3><div class="banner">${esc(e.message)}</div><div class="actions"><button class="btn" data-act="close">Fermer</button></div>`, "admin"); return; }
+  openSheet(`<div class="sheet-head"><h3>Entreprises (${r.companies.length})</h3><button class="btn" data-act="close">Fermer</button></div>
+    <div class="mlist" style="margin-top:10px">${r.companies.map(c => `<div class="card" style="margin:0;padding:12px">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b>${c.active ? `<span class="badge here">active</span>` : `<span class="badge">suspendue</span>`}</div>
+      <div class="small muted">${esc(c.ownerEmail || "")} · ${c.users} utilisateur${c.users > 1 ? "s" : ""} · ${c.entries} entrées</div>
+      <div class="small muted">Créée le ${esc(String(c.createdAt).slice(0, 10))}${c.lastSeen ? " · vue le " + esc(String(c.lastSeen).slice(0, 16)) : ""}</div>
+      <div class="row" style="margin-top:8px"><button class="btn" style="min-height:38px" data-act="adminToggle" data-id="${c.id}:${c.active ? 0 : 1}">${c.active ? "Suspendre" : "Réactiver"}</button><button class="btn" style="min-height:38px" data-act="adminPass" data-id="${c.id}">Nouveau mot de passe</button></div>
+    </div>`).join("")}</div>
+    <h2>Nouvelle entreprise</h2>
+    <label class="f">Nom de l'entreprise</label><input id="adCo">
+    <label class="f">Nom du responsable</label><input id="adName">
+    <label class="f">Courriel du responsable</label><input id="adEmail" type="email" inputmode="email">
+    <label class="f">Mot de passe temporaire</label><input id="adPass" type="text" autocomplete="off">
+    <div id="adErr" class="small" style="color:var(--out);margin-top:8px"></div>
+    <button class="btn primary block" style="margin-top:10px" data-act="adminCreate">Créer l'entreprise</button>`, "admin");
+}
+
 /* ============ Démarrage ============ */
 document.addEventListener("visibilitychange", () => {
   syncWatch();
@@ -1779,6 +2094,11 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 setInterval(() => { if (current === "punch" && S.active && !sheetOpen()) renderPunch(true); }, 30000);
+/* Synchro régulière quand l'app est ouverte, et au retour dans l'app */
+setInterval(() => { if (S.account && document.visibilityState === "visible") syncNow(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (S.account && document.visibilityState === "visible") syncNow(); });
+window.addEventListener("online", () => { if (S.account) syncNow(); });
+if (S.account) setTimeout(syncNow, 500);
 /* App ouverte : vérifier ce qu'Android a détecté (lecture locale, aucun coût en batterie) */
 setInterval(() => { if (NATIVE && startedServices && S.active && !S.active.leftPending && document.visibilityState === "visible") applyZoneState(); }, 15000);
 if (!NATIVE && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

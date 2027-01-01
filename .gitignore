@@ -1,3 +1,6 @@
 node_modules/
 android/
 *.apk
+server/api/config.php
+server/api/uploads/*
+!server/api/uploads/.htaccess

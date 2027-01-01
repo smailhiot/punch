@@ -12,7 +12,7 @@ Application de punch IN/OUT pour Android (Samsung S22) avec :
 - configuration guidée des autorisations au premier lancement (position, notifications, batterie) ;
 - widget 4x4 pour l'écran d'accueil : bouton IN/OUT, chrono et raccourcis clients.
 
-Les données restent sur le téléphone (aucun serveur).
+Sans compte, les données restent sur le téléphone. Avec un compte, elles sont synchronisées avec le serveur Punch (dossier `server/`, à héberger chez WHC) : entreprises, équipes et 3 rôles (administrateur de Punch, responsable, employé). Voir `server/README.md`.
 
 ## Contenu du dossier
 
