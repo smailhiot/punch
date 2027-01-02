@@ -536,7 +536,7 @@ function suggestedClientId(){
 let punching = false;
 async function punchIn(clientId, opts = {}){
   if (S.active || punching) return;
-  const c = clientById(clientId);
+  const c = opts.adhoc || clientById(clientId);
   if (!c) return toast("Choisissez un client");
   punching = true; renderPunch();
   const loc = await currentPosition(8000);
@@ -544,7 +544,9 @@ async function punchIn(clientId, opts = {}){
   if (S.active) return render();
   S.active = { id: uid(), clientId: c.id, clientName: c.name, rate: Number(c.rate) || 0, start: opts.start || Date.now(),
                startLoc: loc ? {lat: loc.lat, lng: loc.lng} : null, lastInsideAt: Date.now(), outCount: 0 };
-  S.lastClientId = c.id; userPicked = false;
+  if (c.adhoc) { S.active.adhoc = true; S.active.adhocAddr = c.address || ""; }
+  else S.lastClientId = c.id;
+  userPicked = false; showAllClients = false;
   save();
   toast(loc ? "Punch IN chez " + c.name + " ✓" : "Punch IN ✓ — sans position, pas de punch out automatique", 4500);
   if (navigator.vibrate) navigator.vibrate(60);
@@ -562,6 +564,7 @@ function punchOut(end, opts = {}){
   if (!a) return;
   end = Math.max(a.start, end || Date.now());
   const e = { id: a.id, clientId: a.clientId, clientName: a.clientName, rate: a.rate, start: a.start, end, userId: myId() || undefined,
+              ...(a.adhoc ? { adhoc: true, adhocStatus: "pending", adhocLoc: a.startLoc || null, adhocAddr: a.adhocAddr || "" } : {}),
               desc: "", material: Math.round(matsTotal(a) * 100) / 100, materials: (a.materials || []).slice(),
               billed: false, paid: false, auto: !!opts.auto, switched: !!opts.switched, review: true };
   S.entries.push(e);
@@ -686,6 +689,8 @@ function locLine(){
 
 function banners(){
   let h = "";
+  if (isOwner() && pendingAdhoc().length) h += `<div class="banner"><b>${pendingAdhoc().length} client${pendingAdhoc().length > 1 ? "s" : ""} ponctuel${pendingAdhoc().length > 1 ? "s" : ""} à approuver</b>
+    <div class="row"><button class="btn primary" data-act="goClients">Voir</button></div></div>`;
   if (S.account && S.account.expired) h += `<div class="banner"><b>Session expirée.</b> Vos punchs restent sur le téléphone ; reconnectez-vous pour les envoyer.
     <div class="row"><button class="btn primary" data-act="login">Se reconnecter</button></div></div>`;
   if (S.active && S.active.leftPending) h += `<div class="banner"><b>Vous avez quitté la zone</b> vers ${hm(S.active.leftPending.at)}. Punch OUT, changer de client ou déplacement ?
@@ -746,7 +751,19 @@ function renderPunch(soft){
     if (!userPicked || !clientById(selectedClientId)) selectedClientId = suggestedClientId();
     const near = nearbyClients(), nearIds = new Map(near.map(x => [x.c.id, x.d]));
     const home = atHome();
-    const sorted = [...S.clients].sort((x,y) => (nearIds.has(y.id) - nearIds.has(x.id)) || (!!y.isDefault - !!x.isDefault) || x.name.localeCompare(y.name, "fr"));
+    /* Liste courte : les 3 clients les plus proches, ou le client par défaut + les 2 plus proches */
+    const L = S.lastLoc && locFresh(600000) ? S.lastLoc : null;
+    const lastUse = id => S.entries.reduce((m, e) => e.clientId === id ? Math.max(m, e.start) : m, 0);
+    const byNear = [...S.clients].sort((x,y) => {
+      const dx = L && x.lat != null ? distM(x, L) : Infinity, dy = L && y.lat != null ? distM(y, L) : Infinity;
+      return (dx - dy) || (lastUse(y.id) - lastUse(x.id)) || x.name.localeCompare(y.name, "fr");
+    });
+    const def = S.clients.find(c => c.isDefault);
+    let sorted = showAllClients ? [...S.clients].sort((x,y) => x.name.localeCompare(y.name, "fr"))
+      : (def ? [def, ...byNear.filter(c => c !== def).slice(0, 2)] : byNear.slice(0, 3));
+    const picked = clientById(selectedClientId);
+    if (!showAllClients && picked && !sorted.includes(picked)) sorted = [picked, ...sorted.slice(0, sorted.length - 1)];
+    const distTxt = c => L && c.lat != null ? fmtDist(distM(c, L)) : "";
     h += `<div class="card status">
       <div class="state off">Hors service</div>
       <button class="punch in" data-act="punchIn" ${punching ? "disabled" : ""}>${punching ? "…" : "IN"}<small>${punching ? "Position…" : esc((clientById(selectedClientId)||{}).name || "")}</small></button>
@@ -757,8 +774,12 @@ function renderPunch(soft){
     sorted.map(c => `<button class="client ${c.id === selectedClientId ? "sel" : ""}" data-act="pick" data-id="${c.id}">
         <span class="radio"></span>
         <span class="grow"><span class="name">${esc(c.name)}</span>${nearIds.has(c.id) ? `<span class="badge here">Ici</span>` : ""}${c.isDefault ? `<span class="badge def">Par défaut</span>` : ""}
-        <span class="meta" style="display:block">${[showMoney() ? money(c.rate) + "/h" : "", c.address ? esc(c.address) : ""].filter(Boolean).join(" · ")}</span></span>
-      </button>`).join("") + `</div>`;
+        <span class="meta" style="display:block">${[distTxt(c) ? "📍 " + distTxt(c) : "", showMoney() ? money(c.rate) + "/h" : "", c.address ? esc(c.address) : ""].filter(Boolean).join(" · ")}</span></span>
+      </button>`).join("") + `</div>
+    <div class="row" style="margin-top:8px">
+      ${S.clients.length > sorted.length || showAllClients ? `<button class="btn" data-act="toggleAllClients">${showAllClients ? "Clients proches seulement" : "Tous les clients (" + S.clients.length + ")"}</button>` : ""}
+      <button class="btn" data-act="adhocPunch">+ Client ponctuel</button>
+    </div>`;
   }
   const ubId = a ? a.clientId : selectedClientId;
   const ubName = a ? a.clientName : ((clientById(ubId) || {}).name || "");
@@ -821,7 +842,7 @@ function renderHistory(){
   const list = filteredEntries();
   if (histClient !== "all" && !clientById(histClient) && !S.entries.some(e => e.clientId === histClient)) histClient = "all";
   const known = new Map(S.clients.map(c => [c.id, c.name]));
-  S.entries.forEach(e => { if (!known.has(e.clientId)) known.set(e.clientId, e.clientName + " (supprimé)"); });
+  S.entries.forEach(e => { if (!known.has(e.clientId)) known.set(e.clientId, e.clientName + (e.adhoc ? " (ponctuel)" : " (supprimé)")); });
   const opts = [...known].sort((x,y) => x[1].localeCompare(y[1], "fr")).map(([id,n]) => `<option value="${esc(id)}" ${histClient === id ? "selected" : ""}>${esc(n)}</option>`).join("");
   const team = (S.account && isOwner() && S.account.team) || [];
   let h = `<select id="histClient" style="margin:0 0 8px"><option value="all">Tous les clients</option>${opts}</select>
@@ -841,7 +862,7 @@ function renderHistory(){
       group.map(e => `<div class="entry ${selIds.has(e.id) ? "sel" : ""}" data-entry="${e.id}">
         ${selMode ? `<span class="check">${selIds.has(e.id) ? "✓" : ""}</span>` : ""}
         <button class="grow" style="text-align:left" data-act="openEntry" data-id="${e.id}">
-          <div class="t">${esc(e.clientName)}${e.auto ? ` <span class="badge">auto</span>` : ""}${S.account && isOwner() && e.userName && e.userId !== myId() ? ` <span class="badge">${esc(e.userName)}</span>` : ""}</div>
+          <div class="t">${esc(e.clientName)}${e.adhoc ? ` <span class="badge">${e.adhocStatus === "approved" ? "ponctuel" : "ponctuel · à approuver"}</span>` : ""}${e.auto ? ` <span class="badge">auto</span>` : ""}${S.account && isOwner() && e.userName && e.userId !== myId() ? ` <span class="badge">${esc(e.userName)}</span>` : ""}</div>
           <div class="d">${hm(e.start)}–${hm(e.end)} · ${dur(e.end - e.start)}${e.material ? " · mat. " + money(e.material) : ""}${e.desc ? " · " + esc(e.desc) : ""}</div></button>
         <div><div class="amt">${moneyOr(totalOf(e))}</div><div class="flags">
           <button class="flag f ${e.billed ? "on" : ""}" ${isOwner() ? `data-act="toggleBilled" data-id="${e.id}"` : "disabled"}>${e.billed ? "Facturé" : "Non fact."}</button>
@@ -917,7 +938,11 @@ function applySel(kind){
 /* ---- Clients ---- */
 function renderClients(){
   $("#title").textContent = "Clients"; $("#hdr").textContent = "";
-  let h = S.clients.length ? `<div class="clients">` + [...S.clients].sort((a,b) => a.name.localeCompare(b.name,"fr")).map(c =>
+  const pend = pendingAdhoc();
+  let h = pend.length ? `<h2 style="margin-top:4px">Clients ponctuels à approuver (${pend.length})</h2><div class="clients" style="margin-bottom:12px">` + pend.map(g =>
+    `<button class="client" data-act="adhocReview" data-id="${esc(g.clientId)}" style="border-color:var(--warn)"><span class="grow"><span class="name">${esc(g.name)}</span> <span class="badge">ponctuel</span>
+     <span class="meta" style="display:block">${g.entries.length} entrée${g.entries.length > 1 ? "s" : ""} · ${dur(g.entries.reduce((x,e) => x + hoursOf(e), 0)*3600000)}${g.entries[0].userName ? " · " + esc([...new Set(g.entries.map(e => e.userName).filter(Boolean))].join(", ")) : ""}</span></span><span class="muted">›</span></button>`).join("") + `</div><h2>Clients réguliers</h2>` : "";
+  h += S.clients.length ? `<div class="clients">` + [...S.clients].sort((a,b) => a.name.localeCompare(b.name,"fr")).map(c =>
     `<button class="client" data-act="editClient" data-id="${c.id}"><span class="grow"><span class="name">${esc(c.name)}</span>${c.isDefault ? `<span class="badge def">Par défaut</span>` : ""}
      <span class="meta" style="display:block">${money(c.rate)}/h · ${c.lat != null ? "📍 " + esc(c.address || "position enregistrée") : "<i>pas d'adresse localisée</i>"}</span>
      ${(u => u.n ? `<span class="meta" style="display:block;color:var(--warn);font-weight:600">Non facturé : ${dur(u.hrs*3600000)} (${dec(u.hrs)}) · ${money(u.amt)}</span>` : "")(unbilledFor(c.id))}</span><span class="muted">›</span></button>`).join("") + `</div>`
@@ -1067,7 +1092,7 @@ function openEntry(id, justPunched){
                   : S.entries.find(x => x.id === id);
   if (!e) return;
   const opts = S.clients.map(c => `<option value="${c.id}" ${c.id === e.clientId ? "selected" : ""}>${esc(c.name)}</option>`).join("")
-    + (e.clientId && !clientById(e.clientId) ? `<option value="${esc(e.clientId)}" selected>${esc(e.clientName)} (supprimé)</option>` : "");
+    + (e.clientId && !clientById(e.clientId) ? `<option value="${esc(e.clientId)}" selected>${esc(e.clientName)} ${e.adhoc ? "(ponctuel)" : "(supprimé)"}</option>` : "");
   openSheet(`<div class="sheet-head"><h3>${justPunched ? "Punch OUT ✓" : isNew ? "Entrée manuelle" : "Modifier l'entrée"}</h3>
     ${isNew || !canEditEntry(e) ? "" : `<button class="icon-btn" data-act="delEntry" data-id="${e.id}" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>`}</div>
     ${justPunched ? `<div class="muted">${esc(e.clientName)} · ${dur(e.end - e.start)}${showMoney() ? " · " + money(totalOf(e)) : ""}</div>` : ""}
@@ -1224,6 +1249,66 @@ async function addMatLine(keepOpen){
     $("#mAdded").textContent = "✓ " + msg;
     $("#mAmt").focus();
   } else { closeSheet(); toast(msg + " ✓"); }
+}
+
+/* ============ Clients ponctuels ============ */
+let showAllClients = false;
+function openAdhoc(){
+  const def = S.clients.find(c => c.isDefault);
+  openSheet(`<h3>Client ponctuel</h3>
+    <div class="muted">Pour un client qui n'est pas dans la liste. ${isOwner() ? "Vous pourrez l'ajouter aux clients réguliers plus tard." : "Votre entreprise l'approuvera ensuite."}</div>
+    <label class="f">Nom du client</label><input id="ahName" autocomplete="off" placeholder="ex. M. Tremblay, 45 rue des Érables">
+    <label class="f">Adresse (facultatif)</label><input id="ahAddr" autocomplete="off" placeholder="La position actuelle est enregistrée">
+    ${showMoney() ? `<label class="f">Taux ($/h)</label><input id="ahRate" type="number" inputmode="decimal" step="0.01" min="0" value="${def ? def.rate : ""}">` : ""}
+    <div class="actions"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="adhocGo">Puncher IN</button></div>`, "adhoc");
+  setTimeout(() => { const el = $("#ahName"); if (el) el.focus(); }, 50);
+}
+/* Entrées de clients ponctuels, regroupées par nom, en attente d'approbation */
+function pendingAdhoc(){
+  const groups = new Map();
+  S.entries.filter(e => e.adhoc && e.adhocStatus !== "approved").forEach(e => {
+    const k = e.clientId;
+    if (!groups.has(k)) groups.set(k, { clientId: k, name: e.clientName, addr: e.adhocAddr || "", loc: e.adhocLoc || null, entries: [] });
+    groups.get(k).entries.push(e);
+  });
+  return [...groups.values()];
+}
+function openAdhocApprove(clientId){
+  const g = pendingAdhoc().find(x => x.clientId === clientId);
+  if (!g) return;
+  const hrs = g.entries.reduce((x,e) => x + hoursOf(e), 0);
+  const who = [...new Set(g.entries.map(e => e.userName).filter(Boolean))].join(", ");
+  const def = S.clients.find(c => c.isDefault);
+  const rate = g.entries.find(e => Number(e.rate) > 0)?.rate ?? (def ? def.rate : "");
+  openSheet(`<h3>${esc(g.name)}</h3>
+    <div class="muted">Client ponctuel · ${g.entries.length} entrée${g.entries.length > 1 ? "s" : ""} · ${dur(hrs*3600000)} (${dec(hrs)})${who ? " · " + esc(who) : ""}</div>
+    <label class="f">Nom</label><input id="apName" value="${esc(g.name)}">
+    <label class="f">Adresse</label><input id="apAddr" value="${esc(g.addr)}">
+    <label class="f">Taux ($/h) appliqué à ces heures</label><input id="apRate" type="number" inputmode="decimal" step="0.01" min="0" value="${rate}">
+    ${g.loc ? `<div class="small muted" style="margin-top:6px">📍 Position du punch enregistrée</div>` : ""}
+    <div class="actions" style="flex-direction:column">
+      <button class="btn primary" data-act="adhocToClient" data-id="${esc(g.clientId)}">Ajouter aux clients réguliers</button>
+      <button class="btn" data-act="adhocKeep" data-id="${esc(g.clientId)}">Approuver sans l'ajouter (reste ponctuel)</button>
+      <button class="btn" data-act="close">Plus tard</button>
+    </div>`, "adhocApprove");
+}
+function approveAdhoc(clientId, addToClients){
+  const g = pendingAdhoc().find(x => x.clientId === clientId);
+  if (!g) return;
+  const name = val("apName").trim() || g.name, addr = val("apAddr").trim();
+  const rate = parseFloat(String(val("apRate")).replace(",", "."));
+  let newId = clientId;
+  if (addToClients) {
+    const c = { id: uid(), name, rate: rate >= 0 ? rate : 0, address: addr, lat: g.loc ? g.loc.lat : null, lng: g.loc ? g.loc.lng : null, isDefault: false };
+    S.clients.push(c); newId = c.id;
+  }
+  g.entries.forEach(e => {
+    e.clientName = name; if (rate >= 0) e.rate = rate;
+    if (addToClients) { e.clientId = newId; delete e.adhoc; delete e.adhocStatus; }
+    else e.adhocStatus = "approved";
+  });
+  save(); closeSheet(); syncClientFences();
+  toast(addToClients ? name + " ajouté aux clients ✓" : name + " approuvé (ponctuel) ✓");
 }
 
 /* Modifier l'heure du punch IN en cours */
@@ -1610,6 +1695,19 @@ const ACT = {
   selSet: id => applySel(id),
   showUnbilled: id => { histClient = id; histFilter = "tobill"; histPeriod = "all"; go("history"); },
   pdfReport: () => pdfReport(),
+  goClients: () => go("clients"),
+  toggleAllClients: () => { showAllClients = !showAllClients; renderPunch(); },
+  adhocPunch: () => openAdhoc(),
+  adhocGo: () => {
+    const name = val("ahName").trim();
+    if (!name) return toast("Entrez le nom du client");
+    const rate = $("#ahRate") ? parseFloat(String(val("ahRate")).replace(",", ".")) : NaN;
+    const c = { id: "adhoc_" + uid(), name, rate: rate >= 0 ? rate : 0, address: val("ahAddr").trim(), adhoc: true };
+    closeSheet(); punchIn(c.id, { adhoc: c });
+  },
+  adhocReview: id => openAdhocApprove(id),
+  adhocToClient: id => approveAdhoc(id, true),
+  adhocKeep: id => approveAdhoc(id, false),
   login: () => openLogin(false),
   signup: () => openLogin(true),
   doLogin: () => doAuth(false),
@@ -1664,6 +1762,7 @@ const ACT = {
     if (e && !canEditEntry(e)) return toast("Entrée facturée : modification impossible");
     if (!e) { e = { id: uid(), auto: false, userId: myId() || undefined }; S.entries.push(e); }
     const c = clientById(val("eClient"));
+    if (c && e.adhoc) { delete e.adhoc; delete e.adhocStatus; }   // rattachée à un client régulier
     Object.assign(e, { clientId: val("eClient"), clientName: c ? c.name : e.clientName, start, end,
       rate: val("eRate") === "" && !showMoney() ? e.rate : (parseFloat(val("eRate").replace(",", ".")) || 0), desc: val("eDesc").trim(),
       material: parseFloat(val("eMat").replace(",", ".")) || 0, billed: chk("eBilled") || chk("ePaid"), paid: chk("ePaid"), review: false });
