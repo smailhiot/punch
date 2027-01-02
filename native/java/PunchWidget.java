@@ -52,12 +52,13 @@ public class PunchWidget extends AppWidgetProvider {
             long start = s.optLong("start", System.currentTimeMillis());
             long base = SystemClock.elapsedRealtime() - (System.currentTimeMillis() - start);
             v.setTextViewText(R.id.w_status, "● EN SERVICE");
-            v.setTextColor(R.id.w_status, 0xFF16A34A);
+            v.setTextColor(R.id.w_status, 0xFF2F7D32);
             v.setTextViewText(R.id.w_client, s.optString("client", ""));
             v.setChronometer(R.id.w_chrono, base, null, true);
             v.setViewVisibility(R.id.w_chrono, View.VISIBLE);
             v.setTextViewText(R.id.w_sub, "depuis " + s.optString("startText", ""));
             v.setTextViewText(R.id.w_button, "OUT");
+            v.setTextColor(R.id.w_button, 0xFFFFFFFF);
             v.setInt(R.id.w_button, "setBackgroundResource", R.drawable.w_btn_out);
             v.setOnClickPendingIntent(R.id.w_button, action(ctx, 2, "out", null));
             v.setViewVisibility(R.id.w_clients, View.GONE);
@@ -70,6 +71,7 @@ public class PunchWidget extends AppWidgetProvider {
             v.setViewVisibility(R.id.w_chrono, View.GONE);
             v.setTextViewText(R.id.w_sub, s.optString("todayText", "Touchez IN pour commencer"));
             v.setTextViewText(R.id.w_button, "IN");
+            v.setTextColor(R.id.w_button, 0xFF17150F);
             v.setInt(R.id.w_button, "setBackgroundResource", R.drawable.w_btn_in);
             v.setOnClickPendingIntent(R.id.w_button, action(ctx, 3, "in", null));
             JSONArray clients = s.optJSONArray("clients");

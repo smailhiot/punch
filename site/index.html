@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Punch : le punch d'heures le plus simple</title>
+<meta name="description" content="Touchez IN, travaillez, touchez OUT. Heures, clients, matériel, photos et rapports prêts à facturer. En français et en anglais, sans frais de base.">
+<meta name="theme-color" content="#FFC400">
+<link rel="icon" href="app/icons/icon-192.png">
+<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* Police Archivo hébergée sur le site (aucun appel à Google) — licence SIL OFL, voir fonts/ */
+@font-face{font-family:"Archivo";font-style:normal;font-display:swap;font-weight:100 900;font-stretch:62% 125%;
+  src:url(fonts/archivo-latin-wdth-normal.woff2) format("woff2-variations");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Archivo";font-style:normal;font-display:swap;font-weight:100 900;font-stretch:62% 125%;
+  src:url(fonts/archivo-latin-ext-wdth-normal.woff2) format("woff2-variations");
+  unicode-range:U+0100-02AF,U+0304,U+0308,U+0329,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+:root{
+  --yellow:#FFC400; --yellow-soft:#FFE27A; --ink:#17150F; --ink-2:#3A362C; --paper:#FFFFFF; --stone:#F2EFE6; --red:#E5484D;
+  --wide:"wdth" 125; --r:22px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.55 "Archivo",system-ui,sans-serif}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+h1,h2,h3{font-variation-settings:var(--wide);font-weight:900;line-height:.98;letter-spacing:-.015em;margin:0}
+h1{font-size:clamp(44px,7.2vw,92px)}
+h2{font-size:clamp(34px,5vw,60px)}
+h3{font-size:22px;line-height:1.15;letter-spacing:0}
+p{margin:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 26px;border-radius:999px;border:0;background:var(--ink);color:var(--yellow);font:800 18px "Archivo",system-ui,sans-serif,sans-serif;font-variation-settings:var(--wide);text-decoration:none;cursor:pointer}
+.btn:hover{background:#000}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2.5px var(--ink)}
+.btn.ghost:hover{background:var(--ink);color:var(--yellow)}
+
+/* ---------- Barre du haut ---------- */
+.top{background:var(--yellow)}
+.top .wrap{display:flex;align-items:center;gap:14px;min-height:76px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:26px;font-variation-settings:var(--wide);text-decoration:none;letter-spacing:-.02em}
+.logo svg{width:38px;height:38px}
+.top nav{margin-left:auto;display:flex;align-items:center;gap:6px}
+.top nav a.link{font-weight:700;text-decoration:none;padding:10px 12px;border-radius:10px}
+.top nav a.link:hover{background:rgba(23,21,15,.08)}
+.lang{display:flex;border-radius:999px;box-shadow:inset 0 0 0 2px var(--ink);overflow:hidden;margin:0 6px}
+.lang button{border:0;background:transparent;font:800 14px "Archivo",system-ui,sans-serif;padding:8px 12px;cursor:pointer;color:var(--ink)}
+.lang button[aria-pressed="true"]{background:var(--ink);color:var(--yellow)}
+.top .btn{min-height:46px;padding:0 20px;font-size:16px}
+@media (max-width:760px){.top nav a.link,.top .btn{display:none}.top nav .login-sm{display:inline-flex}}
+.login-sm{display:none;font-weight:800;text-decoration:none}
+
+/* ---------- Héros : le bouton IN qui marche ---------- */
+.hero{background:var(--yellow);padding:28px 0 0;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:end}
+.hero-copy{padding:36px 0 72px}
+.hero-copy p.lead{font-size:clamp(19px,2vw,23px);max-width:34ch;margin:26px 0 32px;color:var(--ink-2)}
+.hero-cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.hero-note{font-size:15px;margin-top:18px;color:var(--ink-2)}
+.phone{justify-self:center;width:min(340px,86vw);background:var(--ink);border-radius:46px 46px 0 0;padding:14px 14px 0;box-shadow:0 30px 60px -20px rgba(23,21,15,.45)}
+.screen{background:#FBF8EF;border-radius:34px 34px 0 0;padding:22px 20px 30px;min-height:470px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.screen .st{font-weight:800;font-size:13px;color:#6f6a5c;min-height:20px}
+.screen .st.on{color:#2f7d32}
+.screen .who{font-weight:900;font-size:21px;margin-top:2px;font-variation-settings:"wdth" 100}
+.screen .clock{font-weight:900;font-size:50px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin:6px 0 2px;font-variation-settings:"wdth" 100}
+.screen .sub{font-size:14px;color:#6f6a5c;min-height:22px}
+.big{margin:18px 0 16px;width:190px;height:190px;border-radius:50%;border:0;cursor:pointer;font:900 44px "Archivo",system-ui,sans-serif;font-variation-settings:var(--wide);background:var(--yellow);color:var(--ink);box-shadow:0 12px 26px -8px rgba(23,21,15,.5), inset 0 -6px 0 rgba(0,0,0,.12);transition:transform .08s}
+.big:active{transform:scale(.96)}
+.big small{display:block;font-size:14px;font-weight:700;font-variation-settings:"wdth" 100;margin-top:2px}
+.big.out{background:var(--red);color:#fff}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{border:2px solid #e6dfcc;background:#fff;border-radius:14px;padding:8px 12px;font:700 14px "Archivo",system-ui,sans-serif;cursor:pointer;color:var(--ink)}
+.chip[aria-pressed="true"]{border-color:var(--ink)}
+.done{margin-top:12px;background:#fff;border-radius:16px;padding:12px 14px;font-size:14px;text-align:left;width:100%;box-shadow:0 1px 0 #e6dfcc}
+.done b{font-size:16px}
+.tapme{font-size:14px;font-weight:800;margin-top:-4px}
+@media (max-width:860px){.hero .wrap{grid-template-columns:1fr}.hero-copy{padding:18px 0 10px}}
+
+/* ---------- Les 3 gestes ---------- */
+.steps{padding:96px 0 80px}
+.steps h2{max-width:14ch}
+.steps ol{list-style:none;margin:48px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:3px solid var(--ink)}
+.steps li{padding:26px 26px 0 0}
+.steps li + li{padding-left:26px;border-left:3px solid var(--ink)}
+.steps .n{font-weight:900;font-size:64px;line-height:1;font-variation-settings:var(--wide)}
+.steps h3{margin:14px 0 8px}
+.steps p{color:var(--ink-2);max-width:30ch}
+@media (max-width:760px){.steps ol{grid-template-columns:1fr}.steps li + li{padding-left:0;border-left:0;border-top:3px solid var(--ink)}.steps li{padding:22px 0}}
+
+/* ---------- Ce qui est inclus ---------- */
+.feat{background:var(--stone);padding:96px 0}
+.feat-head{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap}
+.feat-head p{max-width:40ch;color:var(--ink-2)}
+.grid{margin-top:48px;display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.f{background:#fff;border-radius:var(--r);padding:26px}
+.f.wide{grid-column:span 3}
+.f.third{grid-column:span 2}
+.f.ink{background:var(--ink);color:#fff}
+.f.ink p{color:#d8d2c2}
+.f.yel{background:var(--yellow)}
+.f .ic{width:44px;height:44px;margin-bottom:18px}
+.f h3{margin-bottom:8px}
+.f p{color:var(--ink-2);font-size:17px}
+.zone{margin-top:18px;height:150px;border-radius:16px;background:
+  radial-gradient(circle at 50% 50%, var(--yellow) 0 7px, transparent 8px),
+  radial-gradient(circle at 50% 50%, rgba(255,196,0,.25) 0 62px, transparent 63px),
+  repeating-linear-gradient(0deg, #2a2720 0 1px, transparent 1px 26px),
+  repeating-linear-gradient(90deg, #2a2720 0 1px, transparent 1px 26px), #1f1c15;position:relative}
+.zone span{position:absolute;left:50%;top:50%;transform:translate(-50%,44px);font-size:13px;font-weight:800;color:var(--yellow)}
+.pdf{margin-top:18px;background:#fff;border-radius:12px;padding:14px;font-size:13px;color:var(--ink);box-shadow:0 1px 0 rgba(0,0,0,.08)}
+.pdf .row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #eee}
+.pdf .row:last-child{border:0;font-weight:900;font-size:15px}
+@media (max-width:900px){.grid{grid-template-columns:1fr 1fr}.f.wide,.f.third{grid-column:span 1}}
+@media (max-width:620px){.grid{grid-template-columns:1fr}}
+
+/* ---------- Prix ---------- */
+.price{background:var(--ink);color:#fff;padding:96px 0}
+.price h2{max-width:16ch}
+.price .intro{color:#d8d2c2;max-width:46ch;margin-top:18px}
+.plans{margin-top:48px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.plan{border-radius:var(--r);padding:30px;background:#24211A}
+.plan.main{background:var(--yellow);color:var(--ink)}
+.plan .amt{font-weight:900;font-size:64px;line-height:1;font-variation-settings:var(--wide);margin:16px 0 4px}
+.plan .per{font-weight:700}
+.plan ul{margin:20px 0 0;padding:0;list-style:none}
+.plan li{padding:9px 0 9px 30px;position:relative;border-top:1px solid rgba(255,255,255,.12)}
+.plan.main li{border-color:rgba(23,21,15,.18)}
+.plan li::before{content:"";position:absolute;left:2px;top:16px;width:14px;height:8px;border-left:3px solid currentColor;border-bottom:3px solid currentColor;transform:rotate(-45deg)}
+.calc{margin-top:22px;background:#24211A;border-radius:var(--r);padding:28px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;align-items:center}
+.calc label{font-weight:800;display:block}
+.calc input[type=range]{width:100%;accent-color:var(--yellow);margin-top:12px}
+.calc .n{font-weight:900;font-size:40px;color:var(--yellow);font-variation-settings:var(--wide)}
+.calc .cmp b{display:block;font-size:34px;font-weight:900;font-variation-settings:var(--wide)}
+.calc .cmp.us b{color:var(--yellow)}
+.calc .cmp span{color:#d8d2c2;font-size:15px}
+.fine{color:#a39d8b;font-size:14px;margin-top:14px;max-width:80ch}
+@media (max-width:820px){.plans,.calc{grid-template-columns:1fr}}
+
+/* ---------- Questions ---------- */
+.faq{padding:96px 0}
+.faq .cols{display:grid;grid-template-columns:.8fr 1.2fr;gap:40px}
+details{border-top:3px solid var(--ink);padding:18px 0}
+details:last-child{border-bottom:3px solid var(--ink)}
+summary{font-weight:800;font-size:20px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-weight:900;font-size:26px;line-height:1}
+details[open] summary::after{content:"–"}
+details p{margin-top:10px;color:var(--ink-2);max-width:62ch}
+@media (max-width:820px){.faq .cols{grid-template-columns:1fr}}
+
+/* ---------- Inscription ---------- */
+.signup{background:var(--yellow);padding:96px 0}
+.signup .cols{display:grid;grid-template-columns:.9fr 1.1fr;gap:48px;align-items:start}
+.signup .side p{margin-top:18px;max-width:36ch;color:var(--ink-2)}
+.signup ol{margin:26px 0 0;padding:0;list-style:none}
+.signup ol li{display:flex;gap:14px;align-items:baseline;padding:10px 0;font-weight:700}
+.signup ol li b{font-size:28px;font-weight:900;font-variation-settings:var(--wide);min-width:26px}
+form{background:#fff;border-radius:var(--r);padding:30px;box-shadow:0 24px 50px -28px rgba(23,21,15,.45)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:820px){.signup .cols{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+label.fl{display:block;font-weight:800;font-size:15px;margin:14px 0 6px}
+input.in,select.in,textarea.in{width:100%;font:500 17px "Archivo",system-ui,sans-serif;padding:14px 14px;border-radius:12px;border:2px solid #e6dfcc;background:#FBF8EF;color:var(--ink)}
+input.in:focus,select.in:focus,textarea.in:focus{outline:none;border-color:var(--ink);background:#fff}
+textarea.in{min-height:86px;resize:vertical}
+.kind{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.kind label{display:block;cursor:pointer}
+.kind input{position:absolute;opacity:0}
+.kind span{display:block;border:2px solid #e6dfcc;border-radius:14px;padding:14px;font-weight:800;background:#FBF8EF}
+.kind span small{display:block;font-weight:500;color:var(--ink-2);font-size:14px;margin-top:2px}
+.kind input:checked + span{border-color:var(--ink);background:#fff;box-shadow:inset 0 0 0 1px var(--ink)}
+.kind input:focus-visible + span{outline:3px solid var(--ink);outline-offset:2px}
+.hp{position:absolute;left:-9999px}
+.err{color:#b3261e;font-weight:700;margin-top:12px;min-height:22px}
+form .btn{width:100%;margin-top:18px}
+.thanks{background:#fff;border-radius:var(--r);padding:34px}
+.thanks h3{font-size:30px;font-variation-settings:var(--wide);margin-bottom:12px}
+
+footer{background:var(--ink);color:#d8d2c2;padding:40px 0;font-size:15px}
+footer .wrap{display:flex;gap:20px;justify-content:space-between;flex-wrap:wrap;align-items:center}
+footer .logo{color:#fff;font-size:20px}
+footer a{color:#fff}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="#" aria-label="Punch">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#17150F"/><circle cx="20" cy="22" r="10" fill="none" stroke="#FFC400" stroke-width="3.2"/><rect x="16.5" y="7" width="7" height="3.4" rx="1.5" fill="#FFC400"/><path d="M20 22v-6M20 22l4.2 2.6" stroke="#FFC400" stroke-width="3.2" stroke-linecap="round"/></svg>
+      Punch
+    </a>
+    <nav>
+      <a class="link" href="#prix" data-t="navPrice">Prix</a>
+      <a class="link" href="#questions" data-t="navFaq">Questions</a>
+      <a class="link" href="app/" data-t="navLogin">Connexion</a>
+      <div class="lang" role="group" aria-label="Langue / Language">
+        <button type="button" data-lang="fr" aria-pressed="true">FR</button>
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <a class="login-sm" href="app/" data-t="navLogin">Connexion</a>
+      <a class="btn" href="#inscription" data-t="navCta">Demander un accès</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-copy">
+      <h1 data-t="heroTitle">Touchez IN. Travaillez. Touchez OUT.</h1>
+      <p class="lead" data-t="heroLead">Vos heures, vos clients, votre matériel et vos rapports prêts à facturer. Si simple que votre équipe l'apprend en une minute.</p>
+      <div class="hero-cta">
+        <a class="btn" href="#inscription" data-t="heroCta">Demander un accès</a>
+        <a class="btn ghost" href="#prix" data-t="heroCta2">Voir les prix</a>
+      </div>
+      <p class="hero-note" data-t="heroNote">Sans frais de base. Sans contrat. Pour Android et le Web.</p>
+    </div>
+    <div class="phone" aria-label="Démonstration">
+      <div class="screen">
+        <div class="st" id="dSt" data-t="demoOff">Hors service</div>
+        <div class="who" id="dWho">Hôtel Boucherville</div>
+        <div class="clock" id="dClock">0:00:00</div>
+        <div class="sub" id="dSub" data-t="demoSub">📍 Vous êtes chez ce client</div>
+        <button class="big" id="dBtn" type="button">IN<small data-t="demoStart">Commencer</small></button>
+        <div class="tapme" id="dTap" data-t="demoTap">Essayez : touchez le bouton.</div>
+        <div class="chips" id="dChips" role="group" aria-label="Clients">
+          <button class="chip" type="button" aria-pressed="true" data-c="Hôtel Boucherville">Hôtel Boucherville</button>
+          <button class="chip" type="button" aria-pressed="false" data-c="Rénovation Tremblay">Rénovation Tremblay</button>
+        </div>
+        <div class="done" id="dDone" hidden></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="steps">
+  <div class="wrap">
+    <h2 data-t="stepsTitle">Trois gestes. C'est tout.</h2>
+    <ol>
+      <li><div class="n">1</div><h3 data-t="s1t">Touchez IN</h3><p data-t="s1p">Punch propose le client où vous êtes. Un toucher et le temps commence.</p></li>
+      <li><div class="n">2</div><h3 data-t="s2t">Travaillez</h3><p data-t="s2p">Ajoutez du matériel et une photo de la facture en cours de route. Rien d'autre à faire.</p></li>
+      <li><div class="n">3</div><h3 data-t="s3t">Touchez OUT</h3><p data-t="s3p">Vous partez sans y penser ? Punch le remarque et vous demande quoi faire.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="feat">
+  <div class="wrap">
+    <div class="feat-head">
+      <h2 data-t="featTitle">Tout ce qu'il faut. Rien de compliqué.</h2>
+      <p data-t="featLead">Pensé pour les gens de métier, les petites équipes et les travailleurs autonomes du Québec.</p>
+    </div>
+    <div class="grid">
+      <div class="f wide ink">
+        <h3 data-t="f1t">Il remarque quand vous partez</h3>
+        <p data-t="f1p">Vous quittez la zone de 2 km ? Punch vous demande : terminer, changer de client ou continuer (courses, trajet). Fini les heures oubliées.</p>
+        <div class="zone" aria-hidden="true"><span>2 km</span></div>
+      </div>
+      <div class="f wide yel">
+        <h3 data-t="f2t">Prêt à facturer</h3>
+        <p data-t="f2p">Un rapport PDF par client : heures × taux, matériel, total, et les photos des factures. Vous l'envoyez tel quel.</p>
+        <div class="pdf" aria-hidden="true">
+          <div class="row"><span data-t="pdfH">Heures</span><span>14,75 h</span></div>
+          <div class="row"><span data-t="pdfL">Main-d'œuvre</span><span>663,75 $</span></div>
+          <div class="row"><span data-t="pdfM">Matériel</span><span>155,50 $</span></div>
+          <div class="row"><span>Total</span><span>819,25 $</span></div>
+        </div>
+      </div>
+      <div class="f third">
+        <svg class="ic" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="19" r="8" fill="none" stroke="#17150F" stroke-width="3.5"/><path d="M22 41s13-12 13-22a13 13 0 0 0-26 0c0 10 13 22 13 22z" fill="none" stroke="#17150F" stroke-width="3.5"/></svg>
+        <h3 data-t="f3t">Le bon client, tout seul</h3>
+        <p data-t="f3p">Vos trois clients les plus proches, en premier. Un client imprévu ? Ajoutez-le sur place.</p>
+      </div>
+      <div class="f third">
+        <svg class="ic" viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="11" width="34" height="25" rx="5" fill="none" stroke="#17150F" stroke-width="3.5"/><circle cx="22" cy="23.5" r="6.5" fill="none" stroke="#17150F" stroke-width="3.5"/><path d="M15 11l3-5h8l3 5" fill="none" stroke="#17150F" stroke-width="3.5" stroke-linejoin="round"/></svg>
+        <h3 data-t="f4t">Matériel et photos</h3>
+        <p data-t="f4p">Une ligne à la fois, avec autant de photos que vous voulez. Tout se retrouve dans le rapport.</p>
+      </div>
+      <div class="f third">
+        <svg class="ic" viewBox="0 0 44 44" aria-hidden="true"><circle cx="15" cy="15" r="6" fill="none" stroke="#17150F" stroke-width="3.5"/><circle cx="31" cy="17" r="5" fill="none" stroke="#17150F" stroke-width="3.5"/><path d="M4 38c1-7 5.5-11 11-11s10 4 11 11M27 27c5 0 9 3.5 10 10" fill="none" stroke="#17150F" stroke-width="3.5" stroke-linecap="round"/></svg>
+        <h3 data-t="f5t">Votre équipe, d'un coup d'œil</h3>
+        <p data-t="f5p">Qui est en service, chez quel client, depuis quand. Vous décidez si les employés voient les taux.</p>
+      </div>
+      <div class="f third">
+        <h3 data-t="f6t">Marche sans réseau</h3>
+        <p data-t="f6p">Pas de signal dans le sous-sol ? Les punchs attendent et partent dès que le réseau revient.</p>
+      </div>
+      <div class="f third">
+        <h3 data-t="f7t">En français, et en anglais</h3>
+        <p data-t="f7p">Le site, le soutien et les courriels sont bilingues. L'app en anglais arrive bientôt.</p>
+      </div>
+      <div class="f third">
+        <h3 data-t="f8t">Vos données au Canada</h3>
+        <p data-t="f8p">Hébergées chez un hébergeur canadien. Vos données ne sont ni vendues ni partagées.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="price" id="prix">
+  <div class="wrap">
+    <h2 data-t="priceTitle">Moins cher, sans frais cachés.</h2>
+    <p class="intro" data-t="priceLead">Vous payez pour les personnes qui punchent. Pas de frais de base, pas de contrat, toutes les fonctions incluses.</p>
+    <div class="plans">
+      <div class="plan">
+        <h3 data-t="p1t">Travailleur autonome</h3>
+        <div class="amt"><span class="pSolo">6</span> $</div>
+        <div class="per" data-t="p1per">par mois</div>
+        <ul>
+          <li data-t="p1a">Vous seul, clients illimités</li>
+          <li data-t="p1b">Zone, rappels, matériel et photos</li>
+          <li data-t="p1c">Rapports PDF prêts à facturer</li>
+        </ul>
+      </div>
+      <div class="plan main">
+        <h3 data-t="p2t">Entreprise</h3>
+        <div class="amt"><span class="pTeam">4</span> $</div>
+        <div class="per" data-t="p2per">par employé, par mois</div>
+        <ul>
+          <li data-t="p2a">Tout du forfait autonome</li>
+          <li data-t="p2b">Équipe, rôles et approbations</li>
+          <li data-t="p2c">Qui est en service, en direct</li>
+        </ul>
+      </div>
+    </div>
+    <div class="calc">
+      <div>
+        <label for="calcN" data-t="calcL">Nombre d'employés</label>
+        <div class="n" id="calcNv">5</div>
+        <input id="calcN" type="range" min="1" max="50" value="5">
+      </div>
+      <div class="cmp us"><span data-t="calcUs">Avec Punch</span><b id="calcUs">20 $</b><span data-t="calcMo">par mois</span></div>
+      <div class="cmp"><span data-t="calcThem">Ailleurs, souvent</span><b id="calcThem">70 $ US</b><span data-t="calcThemSub">frais de base + prix par employé</span></div>
+    </div>
+    <p class="fine" data-t="priceFine">Prix en dollars canadiens, taxes en sus. « Ailleurs » : exemple d'app connue à 20 $ US de frais de base + 10 $ US par employé par mois (prix publics relevés en janvier 2027). D'autres apps affichent 19 $ à 42 $ US de frais de base.</p>
+  </div>
+</section>
+
+<section class="faq" id="questions">
+  <div class="wrap cols">
+    <h2 data-t="faqTitle">Questions</h2>
+    <div>
+      <details><summary data-t="q1">Pourquoi demander un accès ?</summary><p data-t="a1">Nous validons chaque entreprise avant d'ouvrir son compte. Vous recevez un courriel dès qu'il est actif, habituellement en moins d'un jour ouvrable.</p></details>
+      <details><summary data-t="q2">Mes employés doivent-ils être à l'aise avec la technologie ?</summary><p data-t="a2">Non. Ils touchent IN en arrivant et OUT en partant. Punch leur propose le bon client et les prévient s'ils oublient.</p></details>
+      <details><summary data-t="q3">Est-ce que ça vide la batterie ?</summary><p data-t="a3">Non. Le GPS ne reste pas allumé : c'est Android qui surveille la zone, avec très peu d'énergie.</p></details>
+      <details><summary data-t="q4">Sur quels appareils ?</summary><p data-t="a4">Android pour punch, et n'importe quel navigateur pour gérer vos clients, votre équipe et vos rapports.</p></details>
+      <details><summary data-t="q5">Je travaille seul. Est-ce pour moi ?</summary><p data-t="a5">Oui. Choisissez « Travailleur autonome » : vous gérez vos clients et vous punchez vous-même.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="signup" id="inscription">
+  <div class="wrap cols">
+    <div class="side">
+      <h2 data-t="suTitle">Demandez votre accès.</h2>
+      <p data-t="suLead">Deux minutes pour remplir, et nous nous occupons du reste.</p>
+      <ol>
+        <li><b>1</b><span data-t="su1">Vous remplissez ce formulaire</span></li>
+        <li><b>2</b><span data-t="su2">Nous activons votre compte</span></li>
+        <li><b>3</b><span data-t="su3">Vous ajoutez vos clients et vos employés</span></li>
+      </ol>
+    </div>
+    <div>
+      <form id="suForm" novalidate>
+        <div class="kind" role="radiogroup" aria-label="Type de compte">
+          <label><input type="radio" name="plan" value="team" checked><span data-t="kTeam">Entreprise<small>J'ai des employés</small></span></label>
+          <label><input type="radio" name="plan" value="solo"><span data-t="kSolo">Autonome<small>Je travaille seul</small></span></label>
+        </div>
+        <div class="two">
+          <div id="coWrap"><label class="fl" for="fCo" data-t="lCo">Nom de l'entreprise</label><input class="in" id="fCo" autocomplete="organization"></div>
+          <div id="teamWrap"><label class="fl" for="fTeam" data-t="lTeam">Nombre d'employés</label><input class="in" id="fTeam" type="number" min="1" max="10000" inputmode="numeric" value="3"></div>
+        </div>
+        <div class="two">
+          <div><label class="fl" for="fName" data-t="lName">Votre nom</label><input class="in" id="fName" autocomplete="name" required></div>
+          <div><label class="fl" for="fPhone" data-t="lPhone">Téléphone</label><input class="in" id="fPhone" type="tel" autocomplete="tel"></div>
+        </div>
+        <label class="fl" for="fEmail" data-t="lEmail">Courriel</label><input class="in" id="fEmail" type="email" autocomplete="email" required>
+        <label class="fl" for="fPass" data-t="lPass">Mot de passe (8 caractères ou plus)</label><input class="in" id="fPass" type="password" autocomplete="new-password" minlength="8" required>
+        <label class="fl" for="fMsg" data-t="lMsg">Votre métier, en quelques mots (facultatif)</label><textarea class="in" id="fMsg"></textarea>
+        <input class="hp" id="fSite" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="err" id="fErr" role="alert"></div>
+        <button class="btn" type="submit" id="fBtn" data-t="fBtn">Envoyer ma demande</button>
+      </form>
+      <div class="thanks" id="thanks" hidden>
+        <h3 data-t="tyT">Demande reçue.</h3>
+        <p data-t="tyP">Nous activons votre compte rapidement. Vous recevrez un courriel de confirmation, puis un autre dès que vous pourrez vous connecter.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="#">Punch</a>
+    <span><a href="app/" data-t="navLogin">Connexion</a></span>
+    <span data-t="foot">Fait au Québec.</span>
+  </div>
+</footer>
+
+<script>
+/* Prix affichés (à ajuster au besoin) */
+const PRICE_SOLO = 6, PRICE_TEAM = 4;          // $ CA par mois
+const THEM_BASE = 20, THEM_USER = 10;          // exemple « ailleurs » en $ US
+const API = "api/";
+
+const T = {
+  fr: {},
+  en: {
+    navPrice:"Pricing", navFaq:"Questions", navLogin:"Sign in", navCta:"Request access",
+    heroTitle:"Tap IN. Work. Tap OUT.",
+    heroLead:"Your hours, clients, materials and invoice-ready reports. So simple your crew learns it in a minute.",
+    heroCta:"Request access", heroCta2:"See pricing", heroNote:"No base fee. No contract. For Android and the web.",
+    demoOff:"Off duty", demoOn:"● On duty", demoSub:"📍 You are at this client", demoStart:"Start", demoStop:"Stop", demoTap:"Try it: tap the button.", demoSince:"since",
+    demoDone:"saved. Ready to invoice.",
+    stepsTitle:"Three taps. That's it.",
+    s1t:"Tap IN", s1p:"Punch suggests the client where you are. One tap and the clock starts.",
+    s2t:"Work", s2p:"Add materials and a photo of the receipt as you go. Nothing else to do.",
+    s3t:"Tap OUT", s3p:"Leaving without thinking about it? Punch notices and asks what to do.",
+    featTitle:"Everything you need. Nothing complicated.", featLead:"Made for trades, small crews and self-employed workers in Québec.",
+    f1t:"It notices when you leave", f1p:"Leaving the 2 km zone? Punch asks: finish, switch client or keep going (errands, driving). No more forgotten hours.",
+    f2t:"Ready to invoice", f2p:"One PDF report per client: hours × rate, materials, total, and receipt photos. Send it as is.",
+    pdfH:"Hours", pdfL:"Labour", pdfM:"Materials",
+    f3t:"The right client, automatically", f3p:"Your three nearest clients first. An unexpected client? Add them on the spot.",
+    f4t:"Materials and photos", f4p:"One line at a time, with as many photos as you want. It all ends up in the report.",
+    f5t:"Your crew at a glance", f5p:"Who is on duty, at which client, since when. You decide whether employees see rates.",
+    f6t:"Works offline", f6p:"No signal in the basement? Punches wait and go out as soon as the network is back.",
+    f7t:"In French, and in English", f7p:"The website, support and emails are bilingual. The app in English is coming soon.",
+    f8t:"Your data in Canada", f8p:"Hosted by a Canadian host. Your data is never sold or shared.",
+    priceTitle:"Cheaper, no hidden fees.", priceLead:"You pay for the people who punch. No base fee, no contract, every feature included.",
+    p1t:"Self-employed", p1per:"per month", p1a:"Just you, unlimited clients", p1b:"Zone, reminders, materials and photos", p1c:"Invoice-ready PDF reports",
+    p2t:"Business", p2per:"per employee, per month", p2a:"Everything in Self-employed", p2b:"Crew, roles and approvals", p2c:"Who is on duty, live",
+    calcL:"Number of employees", calcUs:"With Punch", calcMo:"per month", calcThem:"Elsewhere, often", calcThemSub:"base fee + price per employee",
+    priceFine:"Prices in Canadian dollars, plus tax. “Elsewhere”: example of a well-known app at US$20 base fee + US$10 per employee per month (public prices, January 2027). Other apps list US$19 to US$42 base fees.",
+    faqTitle:"Questions",
+    q1:"Why request access?", a1:"We review every business before opening its account. You get an email as soon as it is active, usually within one business day.",
+    q2:"Do my employees need to be tech-savvy?", a2:"No. They tap IN when they arrive and OUT when they leave. Punch suggests the right client and reminds them if they forget.",
+    q3:"Does it drain the battery?", a3:"No. GPS doesn't stay on: Android watches the zone, using very little power.",
+    q4:"Which devices?", a4:"Android to punch, and any browser to manage your clients, crew and reports.",
+    q5:"I work alone. Is it for me?", a5:"Yes. Choose “Self-employed”: you manage your clients and punch yourself.",
+    suTitle:"Request your access.", suLead:"Two minutes to fill in, and we take care of the rest.",
+    su1:"You fill in this form", su2:"We activate your account", su3:"You add your clients and employees",
+    kTeam:"Business<small>I have employees</small>", kSolo:"Self-employed<small>I work alone</small>",
+    lCo:"Business name", lTeam:"Number of employees", lName:"Your name", lPhone:"Phone", lEmail:"Email", lPass:"Password (8 characters or more)",
+    lMsg:"Your trade, in a few words (optional)", fBtn:"Send my request", fSending:"Sending…",
+    tyT:"Request received.", tyP:"We will activate your account shortly. You will get a confirmation email, then another one as soon as you can sign in.",
+    eName:"Enter your name.", eEmail:"Enter a valid email.", ePass:"The password needs at least 8 characters.", eCo:"Enter your business name.", eNet:"We couldn't reach the server. Check your connection and try again.",
+    foot:"Made in Québec."
+  }
+};
+/* Textes français : ceux de la page */
+document.querySelectorAll("[data-t]").forEach(el => { T.fr[el.dataset.t] = el.innerHTML; });
+Object.assign(T.fr, { demoOn:"● En service", demoStop:"Terminer", demoSince:"depuis", demoDone:"enregistrées. Prêt à facturer.", fSending:"Envoi…",
+  eName:"Entrez votre nom.", eEmail:"Entrez un courriel valide.", ePass:"Le mot de passe doit avoir au moins 8 caractères.", eCo:"Entrez le nom de l'entreprise.",
+  eNet:"Impossible de joindre le serveur. Vérifiez votre connexion et réessayez." });
+
+let lang = "fr";
+try { lang = localStorage.getItem("punch.lang") || (navigator.language || "fr").slice(0, 2); } catch(e) {}
+if (lang !== "en") lang = "fr";
+const t = k => (T[lang][k] ?? T.fr[k] ?? "");
+function setLang(l){
+  lang = l; document.documentElement.lang = l;
+  try { localStorage.setItem("punch.lang", l); } catch(e) {}
+  document.querySelectorAll("[data-t]").forEach(el => { const v = t(el.dataset.t); if (v) el.innerHTML = v; });
+  document.querySelectorAll(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === l)));
+  document.title = l === "en" ? "Punch: the simplest time clock" : "Punch : le punch d'heures le plus simple";
+  renderDemo(); calc();
+}
+document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
+
+/* ---------- Démo IN / OUT ---------- */
+const $ = id => document.getElementById(id);
+let started = null, tick = null, client = "Hôtel Boucherville";
+const fmt = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+function renderDemo(){
+  const on = !!started;
+  $("dSt").textContent = on ? t("demoOn") : t("demoOff");
+  $("dSt").classList.toggle("on", on);
+  $("dWho").textContent = client;
+  $("dBtn").className = "big" + (on ? " out" : "");
+  $("dBtn").innerHTML = (on ? "OUT" : "IN") + "<small>" + (on ? t("demoStop") : t("demoStart")) + "</small>";
+  $("dBtn").setAttribute("aria-label", on ? "OUT" : "IN");
+  $("dChips").hidden = on;
+  if (!on) $("dClock").textContent = "0:00:00";
+}
+$("dBtn").addEventListener("click", () => {
+  if (!started) {
+    // On simule un quart déjà commencé depuis 2 h 59 pour voir l'horloge tourner
+    started = Date.now() - (2 * 3600 + 59 * 60 + 52) * 1000;
+    $("dDone").hidden = true; $("dTap").hidden = true;
+    tick = setInterval(() => { $("dClock").textContent = fmt(Date.now() - started); }, 250);
+    $("dClock").textContent = fmt(Date.now() - started);
+    $("dSub").textContent = t("demoSince") + " " + new Date(started).toLocaleTimeString(lang === "en" ? "en-CA" : "fr-CA", { hour: "2-digit", minute: "2-digit" });
+  } else {
+    clearInterval(tick);
+    const h = (Date.now() - started) / 3600000;
+    $("dDone").innerHTML = "<b>" + client + "</b><br>" + (Math.round(h * 100) / 100).toFixed(2) + " h " + t("demoDone");
+    $("dDone").hidden = false; started = null;
+    $("dSub").textContent = t("demoSub");
+  }
+  renderDemo();
+});
+document.querySelectorAll("#dChips .chip").forEach(c => c.addEventListener("click", () => {
+  client = c.dataset.c;
+  document.querySelectorAll("#dChips .chip").forEach(x => x.setAttribute("aria-pressed", String(x === c)));
+  renderDemo();
+}));
+
+/* ---------- Calculateur ---------- */
+function calc(){
+  const n = +$("calcN").value;
+  $("calcNv").textContent = n;
+  const us = n * PRICE_TEAM, them = THEM_BASE + n * THEM_USER;
+  $("calcUs").textContent = us + " $";
+  $("calcThem").textContent = lang === "en" ? "US$" + them : them + " $ US";
+}
+$("calcN").addEventListener("input", calc);
+document.querySelectorAll(".pSolo").forEach(e => e.textContent = PRICE_SOLO);
+document.querySelectorAll(".pTeam").forEach(e => e.textContent = PRICE_TEAM);
+
+/* ---------- Inscription ---------- */
+const kindInputs = document.querySelectorAll('input[name="plan"]');
+function syncKind(){
+  const solo = document.querySelector('input[name="plan"]:checked').value === "solo";
+  $("teamWrap").hidden = solo; $("coWrap").hidden = solo;
+}
+kindInputs.forEach(i => i.addEventListener("change", syncKind));
+$("suForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const plan = document.querySelector('input[name="plan"]:checked').value;
+  const body = {
+    plan, lang, company: plan === "solo" ? "" : $("fCo").value.trim(), teamSize: plan === "solo" ? 1 : +$("fTeam").value || 1,
+    name: $("fName").value.trim(), phone: $("fPhone").value.trim(), email: $("fEmail").value.trim(),
+    password: $("fPass").value, message: $("fMsg").value.trim(), website: $("fSite").value
+  };
+  const err = $("fErr");
+  if (plan === "team" && !body.company) { err.textContent = t("eCo"); $("fCo").focus(); return; }
+  if (!body.name) { err.textContent = t("eName"); $("fName").focus(); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { err.textContent = t("eEmail"); $("fEmail").focus(); return; }
+  if (body.password.length < 8) { err.textContent = t("ePass"); $("fPass").focus(); return; }
+  err.textContent = ""; $("fBtn").disabled = true; $("fBtn").textContent = t("fSending");
+  try {
+    const r = await fetch(API + "auth/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || t("eNet"));
+    $("suForm").hidden = true; $("thanks").hidden = false; $("thanks").scrollIntoView({ block: "center" });
+  } catch(e) {
+    err.textContent = e.message === "Failed to fetch" ? t("eNet") : e.message;
+  } finally { $("fBtn").disabled = false; $("fBtn").textContent = t("fBtn"); }
+});
+
+/* L'ancienne version de l'app était à la racine : retirer son service worker */
+if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => { if (new URL(r.scope).pathname === "/") r.unregister(); })).catch(() => {});
+
+syncKind(); setLang(lang);
+</script>
+</body>
+</html>

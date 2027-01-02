@@ -92,15 +92,48 @@ function auth(): array {
     if (!$tok) fail('Non connecté', 401);
     $u = q('SELECT u.*, t.token_hash FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?', [hash('sha256', $tok)])->fetch();
     if (!$u || !$u['active']) fail('Session expirée, reconnectez-vous', 401);
-    if ($u['company_id']) {
-        $c = q('SELECT active FROM companies WHERE id = ?', [$u['company_id']])->fetch();
-        if (!$c || !$c['active']) fail('Ce compte d\'entreprise est suspendu', 403);
-    }
+    if ($u['company_id']) company_gate((int)$u['company_id']);
     q('UPDATE tokens SET last_used = NOW() WHERE token_hash = ?', [$u['token_hash']]);
     $u['id'] = (int)$u['id'];
     $u['company_id'] = $u['company_id'] === null ? null : (int)$u['company_id'];
     return $u;
 }
+/** Bloque l'accès tant que l'entreprise n'est pas approuvée et active. */
+function company_gate(int $cid): void {
+    $c = q('SELECT active, status FROM companies WHERE id = ?', [$cid])->fetch();
+    if (!$c) fail('Entreprise introuvable', 403);
+    if ($c['status'] === 'pending') fail('Votre inscription est en attente d\'approbation. Vous recevrez un courriel dès qu\'elle sera acceptée.', 403);
+    if ($c['status'] === 'refused') fail('Votre demande d\'inscription n\'a pas été acceptée.', 403);
+    if (!$c['active'] || $c['status'] === 'suspended') fail('Ce compte d\'entreprise est suspendu', 403);
+}
+
+/* Mise à jour automatique de la base (installations existantes) */
+function migrate(): void {
+    $flag = rtrim(cfg('UPLOAD_DIR', __DIR__ . '/uploads'), '/') . '/.schema-v2';
+    if (is_file($flag)) return;
+    $cols = array_column(q('SHOW COLUMNS FROM companies')->fetchAll(), 'Field');
+    $add = [
+        'status' => "ADD COLUMN status VARCHAR(12) NOT NULL DEFAULT 'active'",
+        'team_size' => 'ADD COLUMN team_size INT UNSIGNED NOT NULL DEFAULT 0',
+        'plan' => "ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT ''",
+        'lang' => "ADD COLUMN lang CHAR(2) NOT NULL DEFAULT 'fr'",
+        'signup_note' => 'ADD COLUMN signup_note TEXT NULL',
+    ];
+    foreach ($add as $col => $sql) if (!in_array($col, $cols, true)) db()->exec('ALTER TABLE companies ' . $sql);
+    db()->exec("UPDATE companies SET status = 'suspended' WHERE active = 0 AND status = 'active'");
+    @mkdir(dirname($flag), 0750, true);
+    @file_put_contents($flag, date('c'));
+}
+
+/* Courriels (fonction mail() de l'hébergement) */
+function send_mail(string $to, string $subject, string $text): void {
+    if (!$to || !valid_email($to)) return;
+    $from = cfg('MAIL_FROM', 'Punch <no-reply@' . preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost') . '>');
+    $headers = "From: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
+    if (cfg('MAIL_DISABLED')) { error_log("[punch mail] to=$to subject=$subject"); return; }
+    @mail($to, mb_encode_mimeheader($subject, 'UTF-8'), $text, $headers);
+}
+
 function need_company(array $u): int { if (!$u['company_id']) fail('Aucune entreprise liée à ce compte', 403); return $u['company_id']; }
 function need_owner(array $u): int { $c = need_company($u); if ($u['role'] !== 'owner') fail('Réservé à l\'administrateur de l\'entreprise', 403); return $c; }
 function need_superadmin(array $u): void { if (!$u['is_superadmin']) fail('Réservé à l\'administrateur de Punch', 403); }

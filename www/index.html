@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#17150f">
 <title>Punch</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
 :root{
-  --bg:#f4f5f2; --card:#ffffff; --ink:#1b1f1d; --muted:#66706b; --line:#e2e5e0;
-  --brand:#0f766e; --brand-ink:#ffffff; --in:#16a34a; --out:#dc2626; --warn:#b45309;
-  --warn-bg:#fff4e0; --ok-bg:#e6f6ea; --chip:#eef1ec; --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
+  --bg:#fbf8ef; --card:#ffffff; --ink:#17150f; --muted:#6f6a5c; --line:#ece6d6;
+  --brand:#17150f; --brand-ink:#ffd23f; --go:#ffc400; --go-ink:#17150f; --in:#2f7d32; --out:#e5484d; --warn:#a8530b;
+  --warn-bg:#fff1d6; --ok-bg:#fff4c7; --chip:#f3eedf; --shadow:0 1px 2px rgba(23,21,15,.06),0 4px 14px rgba(23,21,15,.06);
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#111413; --card:#1b201e; --ink:#eef1ee; --muted:#9aa49f; --line:#2b322f;
-  --brand:#2bb3a5; --brand-ink:#06201d; --in:#22c55e; --out:#f05252; --warn:#f0b35a;
-  --warn-bg:#2e2416; --ok-bg:#16291c; --chip:#252b28; --shadow:none;
+  --bg:#12110d; --card:#1c1a14; --ink:#f4efe0; --muted:#a39d8b; --line:#2e2b22;
+  --brand:#ffd23f; --brand-ink:#17150f; --go:#ffd23f; --go-ink:#17150f; --in:#7fd08a; --out:#f0625f; --warn:#f0b35a;
+  --warn-bg:#2e2416; --ok-bg:#2b2610; --chip:#27241b; --shadow:none;
 }}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -51,7 +51,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .status .clock{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:6px;letter-spacing:-.02em}
 .punch{display:block;margin:18px auto 6px;width:210px;height:210px;border-radius:50%;color:#fff;font-size:30px;font-weight:800;letter-spacing:.03em;box-shadow:0 10px 30px rgba(0,0,0,.18);transition:transform .08s}
 .punch:active{transform:scale(.96)}
-.punch.in{background:var(--in)} .punch.out{background:var(--out)}
+.punch.in{background:var(--go);color:var(--go-ink)} .punch.out{background:var(--out)}
+/* Écran de connexion (accès réservé aux clients) */
+.gate{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:24px 20px calc(24px + env(safe-area-inset-bottom));max-width:440px;margin:0 auto}
+.gate .logo{display:flex;align-items:center;gap:12px;font-size:30px;font-weight:900;letter-spacing:-.03em;margin-bottom:6px}
+.gate .logo i{width:48px;height:48px;border-radius:14px;background:var(--go);display:grid;place-items:center;font-style:normal;font-size:26px;color:var(--go-ink)}
+.gate h1{font-size:22px;margin:22px 0 4px}
+.gate .card{margin-top:14px}
 .punch small{display:block;font-size:14px;font-weight:600;opacity:.9;margin-top:4px;letter-spacing:0}
 .punch[disabled]{opacity:.5}
 .loc{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted);justify-content:center;flex-wrap:wrap}
@@ -663,7 +669,32 @@ async function initNotifications(){
 let current = "punch";
 const sheetOpen = () => !$("#sheet").classList.contains("hidden");
 function go(tab){ current = tab; document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab)); window.scrollTo(0,0); render(); }
+const SITE_URL = "https://pc.mailhiot.net/";
+function renderGate(){
+  $("#nav").style.display = "none"; document.querySelector("header").style.display = "none";
+  const had = S.clients.length + S.entries.length;
+  $("#view").innerHTML = `<div class="gate">
+    <div class="logo"><i>⏱</i>Punch</div>
+    <div class="muted">Le punch le plus simple pour vos heures, vos clients et votre équipe.</div>
+    <h1>Connexion</h1>
+    <div class="card">
+      <label class="f" style="margin-top:0">Courriel</label><input id="lgEmail" type="email" autocomplete="username" inputmode="email">
+      <label class="f">Mot de passe</label><input id="lgPass" type="password" autocomplete="current-password">
+      <details style="margin-top:10px"><summary class="small muted">Serveur</summary><input id="lgServer" type="url" value="${esc(savedServer())}"></details>
+      <div id="lgErr" class="small" style="color:var(--out);margin-top:8px"></div>
+      <button class="btn primary block" style="margin-top:12px" data-act="doLogin">Se connecter</button>
+      ${had ? `<div class="small muted" style="margin-top:10px">Vos ${S.entries.length} entrées et ${S.clients.length} clients de ce téléphone seront envoyés vers votre compte après la connexion.</div>` : ""}
+    </div>
+    <div class="card" style="text-align:center">
+      <b>Pas encore client ?</b><div class="small muted" style="margin:4px 0 10px">Demandez votre accès : nous activons votre compte rapidement.</div>
+      <button class="btn block" data-act="signup">Demander un accès</button>
+    </div>
+  </div>`;
+  ["lgEmail","lgPass"].forEach(id => $("#" + id).addEventListener("keydown", ev => { if (ev.key === "Enter") doAuth(false); }));
+}
 function render(){
+  if (!S.account) { renderGate(); return; }
+  $("#nav").style.display = ""; document.querySelector("header").style.display = "";
   setTimeout(() => hydratePhotos($("#view")), 0);
   const cb = document.querySelector('nav button[data-tab="clients"]');
   if (cb) cb.style.display = isOwner() ? "" : "none";
@@ -689,6 +720,8 @@ function locLine(){
 
 function banners(){
   let h = "";
+  if (isSuper() && adminPending) h += `<div class="banner"><b>${adminPending} demande${adminPending > 1 ? "s" : ""} d'inscription à approuver</b>
+    <div class="row"><button class="btn primary" data-act="openAdmin">Voir</button></div></div>`;
   if (isOwner() && pendingAdhoc().length) h += `<div class="banner"><b>${pendingAdhoc().length} client${pendingAdhoc().length > 1 ? "s" : ""} ponctuel${pendingAdhoc().length > 1 ? "s" : ""} à approuver</b>
     <div class="row"><button class="btn primary" data-act="goClients">Voir</button></div></div>`;
   if (S.account && S.account.expired) h += `<div class="banner"><b>Session expirée.</b> Vos punchs restent sur le téléphone ; reconnectez-vous pour les envoyer.
@@ -709,6 +742,7 @@ function banners(){
 }
 
 function renderPunch(soft){
+  if (!S.account) { renderGate(); return; }
   if (soft && current !== "punch") return;
   $("#title").textContent = "Punch";
   const a = S.active;
@@ -741,7 +775,7 @@ function renderPunch(soft){
     }
     if (!S.clients.length) {
       h += `<div class="card empty"><p><b>Bienvenue !</b><br>Ajoutez d'abord vos clients avec leur taux et leur adresse.</p>
-        ${S.account ? "" : `<div class="row" style="margin:0 0 10px"><button class="btn" data-act="login">Se connecter</button><button class="btn" data-act="signup">Créer un compte</button></div>`}
+
         <button class="btn primary" data-act="newClient">Ajouter un client</button>
         <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)"><b>Vous aviez déjà Punch ?</b><br>
         <span class="small">Dans le sélecteur : menu ☰ › votre téléphone › <b>Documents › Punch</b>, puis le fichier <b>punch-sauvegarde…json</b> le plus récent</span><br>
@@ -838,6 +872,7 @@ function billSummary(list){
   </div>`;
 }
 function renderHistory(){
+  if (!S.account) { renderGate(); return; }
   $("#title").textContent = "Historique"; $("#hdr").textContent = "";
   const list = filteredEntries();
   if (histClient !== "all" && !clientById(histClient) && !S.entries.some(e => e.clientId === histClient)) histClient = "all";
@@ -937,6 +972,7 @@ function applySel(kind){
 
 /* ---- Clients ---- */
 function renderClients(){
+  if (!S.account) { renderGate(); return; }
   $("#title").textContent = "Clients"; $("#hdr").textContent = "";
   const pend = pendingAdhoc();
   let h = pend.length ? `<h2 style="margin-top:4px">Clients ponctuels à approuver (${pend.length})</h2><div class="clients" style="margin-bottom:12px">` + pend.map(g =>
@@ -953,6 +989,7 @@ function renderClients(){
 
 /* ---- Réglages ---- */
 function renderSettings(){
+  if (!S.account) { renderGate(); return; }
   $("#title").textContent = "Réglages"; $("#hdr").textContent = NATIVE ? "App Android" : "Version web";
   const st = S.settings;
   const dn = ["D","L","M","M","J","V","S"];
@@ -965,7 +1002,7 @@ function renderSettings(){
       <div class="small muted">${esc(acc.user.email)}${acc.company ? " · " + esc(acc.company.name) : ""}</div>
       <div class="small" style="margin-top:6px;color:${acc.expired || acc.error ? "var(--out)" : "var(--in)"}">${acc.expired ? "⚠ Session expirée : reconnectez-vous" : acc.error ? "⚠ " + esc(acc.error) : acc.lastSync ? "✓ Synchronisé à " + hm(acc.lastSync) : "Pas encore synchronisé"}</div>
       <div class="row" style="margin-top:10px">${acc.expired ? `<button class="btn primary" data-act="login">Se reconnecter</button>` : `<button class="btn" data-act="syncNow">Synchroniser</button>`}<button class="btn" data-act="logout">Se déconnecter</button></div>
-      ${isSuper() ? `<button class="btn block" style="margin-top:8px" data-act="openAdmin">Administration de Punch : entreprises</button>` : ""}`
+      ${isSuper() ? `<button class="btn block" style="margin-top:8px" data-act="openAdmin">Administration de Punch : entreprises${adminPending ? ` <span class="badge def" style="margin-left:6px">${adminPending} à approuver</span>` : ""}</button>` : ""}`
     : `<div class="small muted">Mode local : vos données restent sur ce téléphone. Avec un compte, elles sont sauvegardées sur le serveur et partagées avec votre équipe.</div>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-act="login">Se connecter</button><button class="btn" data-act="signup">Créer un compte</button></div>`}
   </div>
@@ -1425,7 +1462,7 @@ async function pdfReport(){
     const state = { all: "", tobill: "À facturer", unpaid: "Facturé, non payé", paid: "Payé" }[histFilter];
     const d0 = list[0].start, d1 = list[list.length - 1].end;
     const dLong = t => new Date(t).toLocaleDateString("fr-CA", { day: "numeric", month: "long", year: "numeric" });
-    const brand = [15, 118, 110];
+    const brand = [23, 21, 15];
 
     // En-tête
     let y = M;
@@ -1709,7 +1746,7 @@ const ACT = {
   adhocToClient: id => approveAdhoc(id, true),
   adhocKeep: id => approveAdhoc(id, false),
   login: () => openLogin(false),
-  signup: () => openLogin(true),
+  signup: () => { const u = (!NATIVE && location.origin.startsWith("http") && !/localhost|127\.0\.0\.1/.test(location.hostname) ? location.origin + "/" : SITE_URL) + "#inscription"; location.href = u; },
   doLogin: () => doAuth(false),
   doSignup: () => doAuth(true),
   logout: () => logout(),
@@ -1718,6 +1755,13 @@ const ACT = {
   editMember: id => openMember(id),
   saveMember: id => saveMember(id),
   openAdmin: () => openAdmin(),
+  adminStatus: async v => {
+    const [id, st] = v.split(":");
+    if (st === "refused" && !confirm("Refuser cette demande ? La personne recevra un courriel.")) return;
+    try { await api("PUT", "admin/companies/" + id, { status: st }); } catch(e) { return toast(e.message); }
+    toast(st === "active" ? "Approuvée ✓ — un courriel de bienvenue est envoyé" : st === "refused" ? "Demande refusée" : "Entreprise suspendue");
+    openAdmin();
+  },
   adminToggle: async v => { const [id, on] = v.split(":"); try { await api("PUT", "admin/companies/" + id, { active: on === "1" }); } catch(e) { return toast(e.message); } openAdmin(); },
   adminPass: async id => { const p = prompt("Nouveau mot de passe du responsable (8 caractères min.) :"); if (!p) return; try { await api("PUT", "admin/companies/" + id + "/owner-password", { password: p }); toast("Mot de passe changé ✓"); } catch(e) { toast(e.message); } },
   adminCreate: async () => {
@@ -1927,7 +1971,7 @@ function syncWidget(){
   }, 300);
 }
 async function handleWidgetAction(a){
-  if (!a || !a.op) return;
+  if (!a || !a.op || !S.account) return;
   if (current !== "punch") go("punch");
   if (a.op.startsWith("left")) {
     await applyZoneState();
@@ -2036,6 +2080,7 @@ async function syncNow(){
     applyPull(r, false);
     if (r.force) applyPull(r.force, true);
     acc.since = r.now; acc.lastSync = Date.now(); acc.error = null;
+    refreshAdminPending();
     if (r.rejected && r.rejected.length) toast(r.rejected.length + " changement(s) refusé(s) par le serveur (droits)", 5000);
   } catch(e) {
     acc.error = e.message;
@@ -2095,7 +2140,7 @@ function openLogin(signup){
 async function doAuth(signup){
   const server = val("lgServer").trim().replace(/\/+$/, "");
   const errEl = $("#lgErr");
-  if (!/^https?:\/\//.test(server)) { errEl.textContent = "Entrez l'adresse du serveur (https://…)"; return; }
+  if (!/^https?:\/\//.test(server)) { errEl.textContent = "Adresse du serveur invalide"; return; }
   const body = { email: val("lgEmail").trim(), password: val("lgPass"), device: NATIVE ? "Android" : "Web" };
   if (signup) { body.name = val("lgName").trim(); body.company = val("lgCompany").trim(); }
   errEl.textContent = "Connexion…";
@@ -2122,10 +2167,11 @@ async function doAuth(signup){
   if (r.company && r.user.role === "owner" && keep && S.settings.company && !r.company.addr && (S.settings.company.addr || S.settings.company.phone)) {
     api("PUT", "company", { addr: S.settings.company.addr || "", phone: S.settings.company.phone || "", email: S.settings.company.email || r.company.email }).catch(() => {});
   }
-  persist(); closeSheet();
+  persist(); if (sheetOpen()) closeSheet();
   toast("Connecté : " + r.user.name + " ✓");
   await syncNow();
   go("punch");
+  if (NATIVE) permStatus().then(st => { permCache = st; afterPerms(); if (!permsOk(st)) openPerms(); });
 }
 async function logout(){
   if (!S.account) return;
@@ -2171,15 +2217,29 @@ async function saveMember(id){
 }
 
 /* ---- Administration de Punch (vous) ---- */
+let adminPending = 0;
+async function refreshAdminPending(){
+  if (!isSuper()) return;
+  try { const r = await api("GET", "admin/companies"); const n = r.companies.filter(c => c.status === "pending").length; if (n !== adminPending) { adminPending = n; if (!sheetOpen()) render(); } } catch(e) {}
+}
 async function openAdmin(){
   openSheet(`<h3>Entreprises</h3><div class="muted">Chargement…</div>`, "admin");
   let r; try { r = await api("GET", "admin/companies"); } catch(e) { openSheet(`<h3>Entreprises</h3><div class="banner">${esc(e.message)}</div><div class="actions"><button class="btn" data-act="close">Fermer</button></div>`, "admin"); return; }
-  openSheet(`<div class="sheet-head"><h3>Entreprises (${r.companies.length})</h3><button class="btn" data-act="close">Fermer</button></div>
-    <div class="mlist" style="margin-top:10px">${r.companies.map(c => `<div class="card" style="margin:0;padding:12px">
-      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b>${c.active ? `<span class="badge here">active</span>` : `<span class="badge">suspendue</span>`}</div>
+  const pend = r.companies.filter(c => c.status === "pending"), rest = r.companies.filter(c => c.status !== "pending");
+  const stLabel = c => ({ active: `<span class="badge here">active</span>`, suspended: `<span class="badge">suspendue</span>`, refused: `<span class="badge">refusée</span>` })[c.status] || "";
+  openSheet(`<div class="sheet-head"><h3>Entreprises (${rest.length})</h3><button class="btn" data-act="close">Fermer</button></div>
+    ${pend.length ? `<h2>Demandes à approuver (${pend.length})</h2><div class="mlist">${pend.map(c => `<div class="card" style="margin:0;padding:12px;border:2px solid var(--go)">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="badge def">${c.plan === "solo" ? "autonome" : (c.teamSize || 1) + " employé" + ((c.teamSize || 1) > 1 ? "s" : "")}</span></div>
+      <div class="small muted">${esc(c.ownerEmail || "")}${c.phone ? " · " + esc(c.phone) : ""} · ${c.lang === "en" ? "anglais" : "français"}</div>
+      <div class="small muted">Demandée le ${esc(String(c.createdAt).slice(0, 16))}</div>
+      ${c.note ? `<div class="small" style="margin-top:6px;white-space:pre-wrap">« ${esc(c.note)} »</div>` : ""}
+      <div class="row" style="margin-top:8px"><button class="btn primary" style="min-height:40px" data-act="adminStatus" data-id="${c.id}:active">✓ Approuver</button><button class="btn" style="min-height:40px" data-act="adminStatus" data-id="${c.id}:refused">Refuser</button></div>
+    </div>`).join("")}</div><h2>Clients</h2>` : ""}
+    <div class="mlist" style="margin-top:10px">${rest.map(c => `<div class="card" style="margin:0;padding:12px">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b>${stLabel(c)}</div>
       <div class="small muted">${esc(c.ownerEmail || "")} · ${c.users} utilisateur${c.users > 1 ? "s" : ""} · ${c.entries} entrées</div>
       <div class="small muted">Créée le ${esc(String(c.createdAt).slice(0, 10))}${c.lastSeen ? " · vue le " + esc(String(c.lastSeen).slice(0, 16)) : ""}</div>
-      <div class="row" style="margin-top:8px"><button class="btn" style="min-height:38px" data-act="adminToggle" data-id="${c.id}:${c.active ? 0 : 1}">${c.active ? "Suspendre" : "Réactiver"}</button><button class="btn" style="min-height:38px" data-act="adminPass" data-id="${c.id}">Nouveau mot de passe</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn" style="min-height:38px" data-act="adminStatus" data-id="${c.id}:${c.status === "active" ? "suspended" : "active"}">${c.status === "active" ? "Suspendre" : "Réactiver"}</button><button class="btn" style="min-height:38px" data-act="adminPass" data-id="${c.id}">Nouveau mot de passe</button></div>
     </div>`).join("")}</div>
     <h2>Nouvelle entreprise</h2>
     <label class="f">Nom de l'entreprise</label><input id="adCo">
@@ -2214,8 +2274,9 @@ render();
 if (S.active && S.active.leftPending) askLeftZone();
 if (NATIVE) {
   initWidgetBridge();
-  offerRestoreIfEmpty().then(shown => permStatus().then(st => {
+  (S.account ? offerRestoreIfEmpty() : Promise.resolve(true)).then(shown => permStatus().then(st => {
     permCache = st;
+    if (!S.account) { render(); return; }
     if (permsOk(st) || S.setupSeen) afterPerms();
     if (!permsOk(st) && !S.setupSeen && !shown) { S.setupSeen = true; save(); if (!sheetOpen()) openPerms(); }
     else if (!sheetOpen()) render();

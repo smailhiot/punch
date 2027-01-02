@@ -46,3 +46,30 @@ Option par entreprise : **« Les employés voient les taux et les montants »** 
 | PUT | `company` | responsable |
 | GET / POST / PUT | `team`, `team/{id}` | responsable |
 | GET / POST / PUT | `admin/companies`, `admin/companies/{id}`, `admin/companies/{id}/owner-password` | administrateur de Punch |
+
+
+## Mise à jour : site vendeur + approbation des entreprises
+
+Structure de `public_html` pour pc.mailhiot.net :
+
+```
+public_html/
+  index.html      ← site vendeur (inscription)
+  fonts/
+  app/            ← l'app Web (connexion)
+  api/            ← le serveur (garder votre config.php)
+```
+
+1. Décompressez `punch-site.zip` dans `public_html` (il contient `index.html`, `fonts/` et `app/`).
+   Supprimez les anciens fichiers de l'app qui étaient à la racine (`sw.js`, `manifest.webmanifest`, `lib/`, `icons/`).
+2. Remplacez dans `api/` : `index.php`, `lib.php`, `schema.sql`. **Ne touchez pas à `config.php`.**
+3. Ajoutez à la fin de `config.php` :
+
+```php
+define('ADMIN_EMAIL', 'votre@courriel.ca');           // reçoit les nouvelles demandes
+define('MAIL_FROM',  'Punch <no-reply@pc.mailhiot.net>');
+define('APP_URL',    'https://pc.mailhiot.net/app/');
+```
+
+4. La base se met à jour toute seule au premier appel (`/api/` affiche `"version":2`).
+   Les entreprises existantes restent actives.

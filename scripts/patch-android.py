@@ -64,7 +64,7 @@ strings = app / "res" / "values" / "strings.xml"
 s = strings.read_text()
 extra = {
     "capacitor_background_geolocation_notification_channel_name": "Punch en service",
-    "capacitor_background_geolocation_notification_color": "#0f766e",
+    "capacitor_background_geolocation_notification_color": "#17150f",
     "widget_description": "Punch IN / OUT en un toucher",
 }
 for k, v in extra.items():

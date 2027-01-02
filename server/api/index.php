@@ -11,6 +11,8 @@ set_exception_handler(function (Throwable $e) {
     out(['error' => 'Erreur du serveur'] + (cfg('DEBUG') ? ['detail' => $e->getMessage()] : []), 500);
 });
 
+migrate();
+
 $route = $_GET['r'] ?? ($_SERVER['PATH_INFO'] ?? '');
 $route = trim((string)$route, '/');
 $method = $_SERVER['REQUEST_METHOD'];
@@ -31,7 +33,7 @@ function route(string $m, string $pattern): ?array {
 
 /* =================== Santé =================== */
 if (route('GET', '') !== null || route('GET', 'health') !== null) {
-    out(['ok' => true, 'app' => 'Punch', 'version' => 1, 'signup' => (bool) cfg('ALLOW_SIGNUP', true), 'time' => now_ms()]);
+    out(['ok' => true, 'app' => 'Punch', 'version' => 2, 'signup' => (bool) cfg('ALLOW_SIGNUP', true), 'time' => now_ms()]);
 }
 
 /* =================== Connexion =================== */
@@ -43,37 +45,44 @@ if (route('POST', 'auth/login') !== null) {
     $u = q('SELECT * FROM users WHERE email = ?', [$email])->fetch();
     if (!$u || !password_verify($pass, $u['pass_hash'])) { note_attempt($email); fail('Courriel ou mot de passe incorrect', 401); }
     if (!$u['active']) fail('Ce compte est désactivé', 403);
-    if ($u['company_id']) {
-        $c = q('SELECT active FROM companies WHERE id = ?', [$u['company_id']])->fetch();
-        if (!$c || !$c['active']) fail('Ce compte d\'entreprise est suspendu', 403);
-    }
+    if ($u['company_id']) company_gate((int)$u['company_id']);
     if (password_needs_rehash($u['pass_hash'], PASSWORD_DEFAULT)) q('UPDATE users SET pass_hash = ? WHERE id = ?', [password_hash($pass, PASSWORD_DEFAULT), $u['id']]);
     $tok = new_token((int)$u['id'], str($b, 'device', 120));
     out(['token' => $tok, 'user' => user_public($u), 'company' => company_public($u['company_id'] ? (int)$u['company_id'] : null)]);
 }
 
-/* Inscription libre : entreprise ou travailleur autonome (1 seul utilisateur) */
+/* Demande d'inscription (site web ou app) : entreprise ou travailleur autonome.
+   Le compte reste « en attente » jusqu'à l'approbation par l'administrateur de Punch. */
 if (route('POST', 'auth/signup') !== null) {
     if (!cfg('ALLOW_SIGNUP', true)) fail('Les inscriptions sont fermées', 403);
     $b = body();
+    if (!empty($b['website'])) out(['pending' => true], 201);          // piège à robots
     $email = mb_strtolower(str($b, 'email', 160));
     $name = str($b, 'name', 160);
     $cname = str($b, 'company', 160) ?: $name;
     $pass = (string)($b['password'] ?? '');
-    if (!valid_email($email)) fail('Courriel invalide');
-    if ($name === '') fail('Entrez votre nom');
-    check_password($pass);
-    if (too_many_attempts($email)) fail('Trop d\'essais. Réessayez dans 15 minutes.', 429);
+    $lang = ($b['lang'] ?? 'fr') === 'en' ? 'en' : 'fr';
+    $en = $lang === 'en';
+    if (!valid_email($email)) fail($en ? 'Invalid email' : 'Courriel invalide');
+    if ($name === '') fail($en ? 'Enter your name' : 'Entrez votre nom');
+    if (mb_strlen($pass) < 8) fail($en ? 'Password must be at least 8 characters' : 'Le mot de passe doit contenir au moins 8 caractères');
+    if (too_many_attempts($email)) fail($en ? 'Too many attempts. Try again in 15 minutes.' : 'Trop d\'essais. Réessayez dans 15 minutes.', 429);
     note_attempt($email);
-    if (q('SELECT id FROM users WHERE email = ?', [$email])->fetch()) fail('Ce courriel a déjà un compte');
+    if (q('SELECT id FROM users WHERE email = ?', [$email])->fetch()) fail($en ? 'This email already has an account' : 'Ce courriel a déjà un compte');
+    $team = max(1, min(10000, (int)($b['teamSize'] ?? 1)));
+    $plan = in_array($b['plan'] ?? '', ['solo', 'team'], true) ? $b['plan'] : ($team > 1 ? 'team' : 'solo');
     db()->beginTransaction();
-    q('INSERT INTO companies (name, email) VALUES (?,?)', [$cname, $email]);
+    q('INSERT INTO companies (name, email, phone, active, status, team_size, plan, lang, signup_note) VALUES (?,?,?,0,"pending",?,?,?,?)',
+      [$cname, $email, str($b, 'phone', 60), $team, $plan, $lang, str($b, 'message', 2000)]);
     $cid = (int) db()->lastInsertId();
     q('INSERT INTO users (company_id, email, name, pass_hash, role) VALUES (?,?,?,?,?)', [$cid, $email, $name, password_hash($pass, PASSWORD_DEFAULT), 'owner']);
-    $uid = (int) db()->lastInsertId();
     db()->commit();
-    $u = q('SELECT * FROM users WHERE id = ?', [$uid])->fetch();
-    out(['token' => new_token($uid, str($b, 'device', 120)), 'user' => user_public($u), 'company' => company_public($cid)], 201);
+    send_mail(cfg('ADMIN_EMAIL', ''), "Punch : nouvelle inscription à approuver — $cname",
+        "Entreprise : $cname\nResponsable : $name\nCourriel : $email\nTéléphone : " . str($b, 'phone', 60) . "\nEmployés : $team\nForfait : $plan\nLangue : $lang\n\n" . str($b, 'message', 2000) . "\n\nApprouvez-la dans l'app : Réglages › Administration de Punch.");
+    send_mail($email, $en ? 'Punch: we received your request' : 'Punch : nous avons bien reçu votre demande', $en
+        ? "Hello $name,\n\nThanks for signing up for Punch. We review every request by hand; you will get an email as soon as your account is active (usually within one business day).\n\nThe Punch team"
+        : "Bonjour $name,\n\nMerci de votre inscription à Punch. Nous validons chaque demande; vous recevrez un courriel dès que votre compte sera activé (habituellement en moins d'un jour ouvrable).\n\nL'équipe Punch");
+    out(['pending' => true], 201);
 }
 
 if (route('POST', 'auth/logout') !== null) {
@@ -153,9 +162,10 @@ if (route('GET', 'admin/companies') !== null) {
                       (SELECT COUNT(*) FROM entries e WHERE e.company_id = c.id AND e.deleted = 0) AS entries,
                       (SELECT MAX(t.last_used) FROM tokens t JOIN users x ON x.id = t.user_id WHERE x.company_id = c.id) AS last_seen,
                       (SELECT x.email FROM users x WHERE x.company_id = c.id AND x.role = "owner" ORDER BY x.id LIMIT 1) AS owner_email
-               FROM companies c ORDER BY c.created_at DESC')->fetchAll();
-    out(['companies' => array_map(fn($c) => ['id' => (int)$c['id'], 'name' => $c['name'], 'active' => (bool)$c['active'], 'users' => (int)$c['users'],
-        'entries' => (int)$c['entries'], 'lastSeen' => $c['last_seen'], 'ownerEmail' => $c['owner_email'], 'createdAt' => $c['created_at']], $rows)]);
+               FROM companies c ORDER BY (c.status = "pending") DESC, c.created_at DESC')->fetchAll();
+    out(['companies' => array_map(fn($c) => ['id' => (int)$c['id'], 'name' => $c['name'], 'active' => (bool)$c['active'], 'status' => $c['status'], 'users' => (int)$c['users'],
+        'entries' => (int)$c['entries'], 'lastSeen' => $c['last_seen'], 'ownerEmail' => $c['owner_email'], 'createdAt' => $c['created_at'],
+        'phone' => $c['phone'], 'teamSize' => (int)$c['team_size'], 'plan' => $c['plan'], 'lang' => $c['lang'], 'note' => $c['signup_note']], $rows)]);
 }
 if (route('POST', 'admin/companies') !== null) {
     $u = auth(); need_superadmin($u); $b = body();
@@ -165,7 +175,7 @@ if (route('POST', 'admin/companies') !== null) {
     check_password((string)($b['password'] ?? ''));
     if (q('SELECT id FROM users WHERE email = ?', [$email])->fetch()) fail('Ce courriel a déjà un compte');
     db()->beginTransaction();
-    q('INSERT INTO companies (name, email) VALUES (?,?)', [$cname, $email]);
+    q('INSERT INTO companies (name, email, status, active) VALUES (?,?,"active",1)', [$cname, $email]);
     $cid = (int) db()->lastInsertId();
     q('INSERT INTO users (company_id, email, name, pass_hash, role) VALUES (?,?,?,?,?)', [$cid, $email, $name, password_hash((string)$b['password'], PASSWORD_DEFAULT), 'owner']);
     db()->commit();
@@ -175,9 +185,46 @@ if (($a = route('PUT', 'admin/companies/:id')) !== null) {
     $u = auth(); need_superadmin($u); $b = body();
     $cid = (int)$a[0];
     if (!q('SELECT id FROM companies WHERE id = ?', [$cid])->fetch()) fail('Entreprise introuvable', 404);
-    if (array_key_exists('active', $b)) {
-        if (!$b['active'] && $u['company_id'] === $cid) fail('Vous ne pouvez pas suspendre votre propre entreprise');
-        q('UPDATE companies SET active = ? WHERE id = ?', [(int)(bool)$b['active'], $cid]);
+    $cur = q('SELECT * FROM companies WHERE id = ?', [$cid])->fetch();
+    $status = $b['status'] ?? (array_key_exists('active', $b) ? ($b['active'] ? 'active' : 'suspended') : null);
+    if ($status !== null) {
+        if (!in_array($status, ['active', 'suspended', 'refused'], true)) fail('Statut invalide');
+        if ($status !== 'active' && $u['company_id'] === $cid) fail('Vous ne pouvez pas suspendre votre propre entreprise');
+        q('UPDATE companies SET status = ?, active = ? WHERE id = ?', [$status, (int)($status === 'active'), $cid]);
+        if ($status !== 'active') q('DELETE t FROM tokens t JOIN users x ON x.id = t.user_id WHERE x.company_id = ?', [$cid]);
+        if ($cur['status'] === 'pending') {
+            $o = q('SELECT name, email FROM users WHERE company_id = ? AND role = "owner" ORDER BY id LIMIT 1', [$cid])->fetch();
+            $en = $cur['lang'] === 'en';
+            $app = cfg('APP_URL', 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . '/app/');
+            if ($o && $status === 'active') send_mail($o['email'], $en ? 'Punch: your account is active' : 'Punch : votre compte est activé', $en
+                ? "Hello {$o['name']},
+
+Your Punch account is active. Sign in with your email and password:
+$app
+
+Then add your clients and your employees in Settings.
+
+The Punch team"
+                : "Bonjour {$o['name']},
+
+Votre compte Punch est activé. Connectez-vous avec votre courriel et votre mot de passe :
+$app
+
+Ajoutez ensuite vos clients et vos employés dans Réglages.
+
+L'équipe Punch");
+            if ($o && $status === 'refused') send_mail($o['email'], $en ? 'Punch: your request' : 'Punch : votre demande', $en
+                ? "Hello {$o['name']},
+
+We could not accept your Punch request at this time. Reply to this email if you have questions.
+
+The Punch team"
+                : "Bonjour {$o['name']},
+
+Nous ne pouvons pas accepter votre demande Punch pour le moment. Répondez à ce courriel si vous avez des questions.
+
+L'équipe Punch");
+        }
     }
     if (!empty($b['name'])) q('UPDATE companies SET name = ? WHERE id = ?', [str($b, 'name', 160), $cid]);
     out(['company' => company_public($cid)]);

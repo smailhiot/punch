@@ -10,6 +10,11 @@ CREATE TABLE IF NOT EXISTS companies (
   show_rates    TINYINT(1)   NOT NULL DEFAULT 0,      -- les employés voient-ils taux et montants ?
   settings      JSON         NULL,                    -- réglages communs (zone, rappels…)
   active        TINYINT(1)   NOT NULL DEFAULT 1,
+  status        VARCHAR(12)  NOT NULL DEFAULT 'active',   -- pending (inscription à approuver), active, suspended, refused
+  team_size     INT UNSIGNED NOT NULL DEFAULT 0,
+  plan          VARCHAR(20)  NOT NULL DEFAULT '',
+  lang          CHAR(2)      NOT NULL DEFAULT 'fr',
+  signup_note   TEXT         NULL,
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
