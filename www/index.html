@@ -25,6 +25,14 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 8px;display:flex;align-items:center;justify-content:space-between}
 header h1{font-size:20px;margin:0;letter-spacing:-.01em}
 main{padding:0 16px 24px;max-width:560px;margin:0 auto}
+/* Ordinateur : page plus large pour la gestion */
+@media (min-width: 900px){
+  main{max-width:860px}
+  header{max-width:860px;margin:0 auto}
+  nav{max-width:860px;margin:0 auto;border-radius:16px 16px 0 0;border:1px solid var(--line);border-bottom:0}
+  .sheet{max-width:640px;border-radius:20px 20px 0 0}
+  .selbar{max-width:860px;margin:0 auto;border-radius:16px 16px 0 0}
+}
 .card{background:var(--card);border-radius:16px;padding:16px;box-shadow:var(--shadow);margin:0 0 12px}
 .muted{color:var(--muted)} .small{font-size:13px}
 h2{font-size:15px;margin:18px 2px 8px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -1852,7 +1860,8 @@ function initWidgetBridge(){
 
 /* ============ Compte et synchronisation (serveur Punch) ============ */
 const SERVER_KEY = "punch.server";
-const DEFAULT_SERVER = "";   // adresse du serveur par défaut, ex. https://punch.exemple.com/api
+/* Serveur par défaut : le site lui-même (pc.mailhiot.net/api) en version web, sinon le serveur officiel */
+const DEFAULT_SERVER = (!NATIVE && /^https:/.test(location.protocol) && !/github\.io$/.test(location.hostname)) ? location.origin + "/api" : "https://pc.mailhiot.net/api";
 const savedServer = () => { try { return localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER; } catch(e) { return DEFAULT_SERVER; } };
 function hashStr(str){ let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ":" + str.length; }
 const stripClient = c => { const d = Object.assign({}, c); delete d.id; return d; };
